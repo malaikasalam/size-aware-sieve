@@ -1,0 +1,6 @@
+Algorithm,OMR (%),BMR (%),Runtime (ms),Throughput (ops/s)
+LRU,60.28,92.43,112.6,222016
+SIEVE,38.53,87.34,84.98,294187
+Size-Aware SIEVE,27.93,84.47,69.77,358321
+Adaptive SA-SIEVE,27.93,84.47,59.24,421990
+GreedyDual-Size,17.76,86.82,113.27,220705
