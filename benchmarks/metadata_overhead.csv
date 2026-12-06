@@ -1,5 +1,0 @@
-Algorithm,Cached Objects,Total Metadata (KB),Metadata / Object (B)
-LRU,153,15.98,106.98
-SIEVE,282,32.58,118.3
-Size-Aware SIEVE,373,93.37,256.32
-GreedyDual-Size,691,316.96,469.71
