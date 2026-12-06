@@ -1,0 +1,37 @@
+workload,algorithm,mean_ratio,worst_ratio
+CDN Mixed (Small Hot + Large One-Hits),LRU,4.056,6.406
+CDN Mixed (Small Hot + Large One-Hits),SIEVE,2.425,4.054
+CDN Mixed (Small Hot + Large One-Hits),Size-Aware SIEVE,1.788,2.374
+CDN Mixed (Small Hot + Large One-Hits),Adaptive SA-SIEVE,1.679,2.203
+CDN Mixed (Small Hot + Large One-Hits),GreedyDual-Size,1.302,2.213
+CDN Mixed (Small Hot + Large One-Hits),GDSF,1.214,1.962
+Zipfian Variable-Size,LRU,2.878,3.955
+Zipfian Variable-Size,SIEVE,2.449,3.421
+Zipfian Variable-Size,Size-Aware SIEVE,2.179,3.421
+Zipfian Variable-Size,Adaptive SA-SIEVE,2.326,3.421
+Zipfian Variable-Size,GreedyDual-Size,1.564,1.792
+Zipfian Variable-Size,GDSF,1.443,1.643
+Sequential Scan Bursts,LRU,1.992,2.079
+Sequential Scan Bursts,SIEVE,1.245,1.644
+Sequential Scan Bursts,Size-Aware SIEVE,1.209,1.448
+Sequential Scan Bursts,Adaptive SA-SIEVE,1.194,1.446
+Sequential Scan Bursts,GreedyDual-Size,1.244,1.733
+Sequential Scan Bursts,GDSF,1.122,1.466
+Lognormal Web Sizes,LRU,1.989,2.397
+Lognormal Web Sizes,SIEVE,1.794,2.183
+Lognormal Web Sizes,Size-Aware SIEVE,1.731,2.092
+Lognormal Web Sizes,Adaptive SA-SIEVE,1.746,2.092
+Lognormal Web Sizes,GreedyDual-Size,1.439,1.523
+Lognormal Web Sizes,GDSF,1.358,1.435
+Phase Shift (Large Objects Turn Hot),LRU,3.812,5.826
+Phase Shift (Large Objects Turn Hot),SIEVE,2.745,4.279
+Phase Shift (Large Objects Turn Hot),Size-Aware SIEVE,2.071,3.417
+Phase Shift (Large Objects Turn Hot),Adaptive SA-SIEVE,1.991,3.417
+Phase Shift (Large Objects Turn Hot),GreedyDual-Size,1.357,2.011
+Phase Shift (Large Objects Turn Hot),GDSF,1.26,1.803
+Twitter cluster52 (real),LRU,1.418,1.474
+Twitter cluster52 (real),SIEVE,1.382,1.443
+Twitter cluster52 (real),Size-Aware SIEVE,1.378,1.438
+Twitter cluster52 (real),Adaptive SA-SIEVE,1.379,1.438
+Twitter cluster52 (real),GreedyDual-Size,1.278,1.343
+Twitter cluster52 (real),GDSF,1.229,1.28

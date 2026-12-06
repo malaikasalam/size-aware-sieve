@@ -1,0 +1,5 @@
+Algorithm,Cached Objects,Ghost Keys,Python bytes / object (measured),C model bytes / object,C model ghost bytes total,Notes
+LRU,153,0,107.0,32,0,prev/next pointers
+SIEVE,282,0,118.3,33,0,prev/next + 1 visited bit (1 B padded)
+Size-Aware SIEVE,599,1009,240.3,33,8072,prev/next + 2-bit counter; plus ghost: 8 B per remembered key
+GreedyDual-Size,691,0,289.7,36,0,heap slot (priority + pointer) + index + freq
