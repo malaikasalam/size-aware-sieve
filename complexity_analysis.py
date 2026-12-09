@@ -1,19 +1,22 @@
 """
-Empirical check of the time-complexity claims, using operation counts.
+Empirical check of the time-complexity claims, using counted elementary operations.
 
-Wall-clock time in Python is noisy (interpreter, GC, cache effects), so the primary
-measure is `ops`: hash lookups, list pointer updates, hand steps, and heap operations
-(each heap push/pop is charged ceil(log2 heap size), its real cost).
+Wall-clock time in Python is noisy (interpreter, GC, CPU caches), so the primary
+measure is `ops`: hash lookups, list pointer updates, ghost-list ops, SIEVE hand
+steps, and actual binary-heap key comparisons (counted inside CountingHeap in
+src/gds.py — never assumed).
 
-Expected shape as the number of cached objects n grows:
-  LRU, SIEVE, Size-Aware SIEVE : flat (O(1) amortized per request)
-  GreedyDual-Size              : grows like log n
-For GDS we also record comparisons per heap pop, counted inside our own heap
-(src/gds.py CountingHeap). A sift-down makes about 2 log2 n comparisons, so this
-column should track 2 log2 n.
+Workload: variable-size Zipf stream (90% small objects of size 1, 5% medium-large
+objects of size 8, 5% very large objects of size 20) so Size-Aware SIEVE genuinely
+exercises its O(1) running-median tracker, ghost admission gate, multi-eviction
+loops, and 2-bit tiered survival (need = 1, 2, 3) at every cache scale n.
 
-Also verifies the amortized argument for SIEVE: the hand can never clear more bits
-than hits set them, so total hand steps <= total hits.
+Expected scaling as cache capacity grows (n from 1k to 64k objects):
+  LRU, SIEVE, Size-Aware SIEVE : flat O(1) amortized per request
+  GreedyDual-Size              : grows linearly with log2(n)
+
+Also verifies the amortized hand bound: each hand step clears a counter incremented
+only by hits, so hand_steps_in_window <= hits_in_window + cached_objects_at_start.
 
 Output: benchmarks/complexity.csv
 """
@@ -29,63 +32,101 @@ from src.size_aware_sieve import SizeAwareSieveCache
 from src.gds import GreedyDualSizeCache
 from src.workloads import _zipf_cdf, _sample_zipf
 
-SIZES_N = [1_000, 4_000, 16_000, 64_000, 128_000]  # n_max limited by Python run time
+SIZES_N = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000]
 OUT = Path("benchmarks/complexity.csv")
 
 
-def zipf_trace(n_cache: int, seed: int = 1):
+def variable_size_zipf_trace(n_cache: int, seed: int = 1):
+    """
+    Variable-size Zipf trace whose steady-state cache holds ~n_cache objects.
+    90% small (size 1), 5% large (size 8 > T=4 -> need=2), 5% huge (size 20 >= 4T -> need=3).
+    """
     rng = random.Random(seed)
     universe = 4 * n_cache
     cdf = _zipf_cdf(universe, 0.8)
-    length = 3 * n_cache + 100_000
-    # Unit-size objects: capacity n_cache bytes holds exactly n_cache objects.
-    return [(f"k{_sample_zipf(cdf, rng)}", 1) for _ in range(length)]
+    sizes = []
+    for _ in range(universe):
+        r = rng.random()
+        if r < 0.90:
+            sizes.append(1)
+        elif r < 0.95:
+            sizes.append(8)
+        else:
+            sizes.append(20)
+    warm = 2 * n_cache
+    measure = max(80_000, 2 * n_cache)
+    trace = []
+    for _ in range(warm + measure):
+        idx = _sample_zipf(cdf, rng)
+        trace.append((f"k{idx}", sizes[idx]))
+    return trace, warm
 
 
 def main() -> None:
     rows = []
     for n in SIZES_N:
-        trace = zipf_trace(n)
-        warm = 2 * n  # measure only after the cache is full
+        trace, warm = variable_size_zipf_trace(n)
+        # Capacity calibrated so steady-state caches hold ~n objects despite variable sizes.
+        cap = int(n * 1.6)
         for make in (
-            lambda: LRUCache(n),
-            lambda: SieveCache(n),
-            lambda: SizeAwareSieveCache(n, size_threshold_ratio=0.05),
-            lambda: GreedyDualSizeCache(n),
+            lambda: LRUCache(cap),
+            lambda: SieveCache(cap),
+            lambda: SizeAwareSieveCache(cap, size_threshold_ratio=0.05, size_multiplier=4.0),
+            lambda: GreedyDualSizeCache(cap),
         ):
             times = []
-            for rep in range(3):
+            for _rep in range(3):
                 p = make()
                 for k, s in trace[:warm]:
                     p.access(k, s)
                 ops0, req0, ev0 = p.ops, p.total_requests, p.evictions
                 hits0 = p.object_hits
                 hs0 = getattr(p, "hand_steps", 0)
+                gb0 = getattr(p, "ghost_bypasses", 0)
+                ga0 = getattr(p, "ghost_admissions", 0)
+                if hasattr(p, "heap"):
+                    pop_cmp0 = p.heap.pop_comparisons
+                    pops0 = p.heap.pops
                 t = time.perf_counter()
                 for k, s in trace[warm:]:
                     p.access(k, s)
                 times.append(time.perf_counter() - t)
+
             reqs = p.total_requests - req0
             evs = p.evictions - ev0
             hand = getattr(p, "hand_steps", 0) - hs0
+            hits_w = p.object_hits - hits0
+            cmp_per_pop = ""
+            if hasattr(p, "heap"):
+                dpops = p.heap.pops - pops0
+                dcmp = p.heap.pop_comparisons - pop_cmp0
+                if dpops:
+                    cmp_per_pop = round(dcmp / dpops, 3)
+
+            n_live = len(p)
             rows.append({
-                "cached_objects": n,
+                "target_n": n,
+                "cached_objects": n_live,
                 "algorithm": p.name,
                 "ops_per_request": round((p.ops - ops0) / reqs, 4),
                 "ns_per_request_median": round(sorted(times)[1] / reqs * 1e9, 1),
                 "evictions": evs,
                 "hand_steps": hand,
                 "hand_steps_per_eviction": round(hand / evs, 4) if evs else 0.0,
-                "hits_in_window": p.object_hits - hits0,
-                "amortized_bound_holds": hand <= (p.object_hits - hits0) + n,
+                "hits_in_window": hits_w,
+                "ghost_bypasses": getattr(p, "ghost_bypasses", 0) - gb0,
+                "ghost_admissions": getattr(p, "ghost_admissions", 0) - ga0,
+                "amortized_bound_holds": hand <= hits_w + n_live,
                 "heap_size": len(getattr(p, "heap", [])),
-                "comparisons_per_pop": round(p.heap.pop_comparisons / p.heap.pops, 3)
-                if hasattr(p, "heap") and p.heap.pops else "",
-                "log2_n": round(math.log2(n), 3),
+                "comparisons_per_pop": cmp_per_pop,
+                "log2_n": round(math.log2(max(1, n_live)), 3),
             })
             r = rows[-1]
-            print(f"n={n:>7,}  {p.name:<18} ops/req={r['ops_per_request']:7.3f}  "
-                  f"ns/req={r['ns_per_request_median']:8.1f}  hand/evict={r['hand_steps_per_eviction']:.3f}")
+            print(
+                f"target={n:>6,} live={n_live:>6,}  {p.name:<18} ops/req={r['ops_per_request']:7.3f}  "
+                f"ns/req={r['ns_per_request_median']:8.1f}  cmp/pop={str(r['comparisons_per_pop']):>6}  "
+                f"byp={r['ghost_bypasses']:>5}"
+            )
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with OUT.open("w", newline="", encoding="utf-8") as f:
