@@ -15,8 +15,10 @@ optimality, and the report should call it that.
                       i.e. the object that wastes the most byte-time. With bypass.
                       Much stronger for Object Miss Ratio when sizes vary.
 
-Object identity is (key, size), which matches the online policies' rule that a
-size change is a new version of the object.
+Versioning rule (matches online caches): cache residency is keyed by `key`. If a
+cached key is requested with a different size, the stale copy is invalidated first
+and the request is a miss; an object that will be overwritten before being reused
+has no usable next hit (`nxt = never`).
 """
 import heapq
 import time
@@ -25,14 +27,19 @@ from src.base_cache import BaseCache, CacheStats
 
 
 def _next_use(requests: List[Tuple[Any, int]]) -> List[int]:
+    """
+    Next index where `key` is requested with the same `size` before any
+    intervening size change invalidates the cached version.
+    """
     n = len(requests)
     nxt = [n + 1] * n
-    last: Dict[Any, int] = {}
+    last_by_key: Dict[Any, Tuple[int, int]] = {}  # key -> (next_idx, next_size)
     for i in range(n - 1, -1, -1):
-        ident = requests[i]
-        if ident in last:
-            nxt[i] = last[ident]
-        last[ident] = i
+        key, size = requests[i]
+        next_info = last_by_key.get(key)
+        if next_info is not None and next_info[1] == size:
+            nxt[i] = next_info[0]
+        last_by_key[key] = (i, size)
     return nxt
 
 
@@ -54,30 +61,33 @@ class BeladyMinCache(BaseCache):
         never = n + 1
         nxt_all = _next_use(requests)
 
-        heap: List[Tuple[int, int, Any]] = []   # (-next_use, seq, ident)
-        cur: Dict[Any, int] = {}                # ident -> current next_use
+        heap: List[Tuple[int, int, Any]] = []   # (-next_use, seq, key)
+        live_seq: Dict[Any, int] = {}           # key -> seq of its only valid heap entry
         seq = 0
 
-        for i, ident in enumerate(requests):
-            size = ident[1]
+        for i, (key, size) in enumerate(requests):
             nxt = nxt_all[i]
-            if ident in self.in_cache:
+            cached_size = self.in_cache.get(key)
+            if cached_size is not None and cached_size == size:
                 self._record_hit(size)
-                cur[ident] = nxt
-                heapq.heappush(heap, (-nxt, seq, ident))
+                live_seq[key] = seq
+                heapq.heappush(heap, (-nxt, seq, key))
                 seq += 1
                 continue
+            if cached_size is not None:  # size changed: invalidate stale version
+                self.used_bytes -= self.in_cache.pop(key)
+                live_seq.pop(key, None)
 
             self._record_miss(size)
             if size > self.capacity_bytes or nxt == never:
-                continue  # never requested again: caching it cannot help
+                continue  # never requested again before overwrite: caching cannot help
 
             # Collect victims needed later than the incoming object.
             victims = []
             freed = 0
             while self.used_bytes - freed + size > self.capacity_bytes and heap:
                 neg, s, v = heapq.heappop(heap)
-                if v not in self.in_cache or cur.get(v) != -neg:
+                if live_seq.get(v) != s:
                     continue  # stale entry
                 if -neg <= nxt:
                     heapq.heappush(heap, (neg, s, v))
@@ -92,12 +102,12 @@ class BeladyMinCache(BaseCache):
 
             for _, _, v in victims:
                 self.used_bytes -= self.in_cache.pop(v)
-                del cur[v]
+                live_seq.pop(v, None)
                 self.evictions += 1
-            self.in_cache[ident] = size
-            cur[ident] = nxt
+            self.in_cache[key] = size
+            live_seq[key] = seq
             self.used_bytes += size
-            heapq.heappush(heap, (-nxt, seq, ident))
+            heapq.heappush(heap, (-nxt, seq, key))
             seq += 1
 
         self.elapsed_sec += time.perf_counter() - start  # includes the next-use pass
@@ -121,15 +131,18 @@ class BeladySizeCache(BaseCache):
         n = len(requests)
         never = n + 1
         nxt_all = _next_use(requests)
-        cur: Dict[Any, int] = {}  # ident -> next use index
+        cur: Dict[Any, int] = {}  # key -> next usable hit index
 
-        for i, ident in enumerate(requests):
-            size = ident[1]
+        for i, (key, size) in enumerate(requests):
             nxt = nxt_all[i]
-            if ident in self.in_cache:
+            cached_size = self.in_cache.get(key)
+            if cached_size is not None and cached_size == size:
                 self._record_hit(size)
-                cur[ident] = nxt
+                cur[key] = nxt
                 continue
+            if cached_size is not None:  # size changed: invalidate stale version
+                self.used_bytes -= self.in_cache.pop(key)
+                cur.pop(key, None)
 
             self._record_miss(size)
             if size > self.capacity_bytes or nxt == never:
@@ -156,11 +169,11 @@ class BeladySizeCache(BaseCache):
                     continue  # bypass: the incoming object is the worst use of space
                 for v in victims:
                     self.used_bytes -= self.in_cache.pop(v)
-                    del cur[v]
+                    cur.pop(v, None)
                     self.evictions += 1
 
-            self.in_cache[ident] = size
-            cur[ident] = nxt
+            self.in_cache[key] = size
+            cur[key] = nxt
             self.used_bytes += size
 
         self.elapsed_sec += time.perf_counter() - start
