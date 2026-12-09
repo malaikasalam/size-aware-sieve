@@ -49,15 +49,30 @@ COMPLEXITY = {
 }
 
 
-def make_online_policies(capacity_bytes: int, threshold_ratio: float = 0.05,
-                         large_protect_hits: int = 2) -> List:
+def make_online_policies(
+    capacity_bytes: int,
+    threshold_ratio: float = 0.05,
+    large_protect_hits: int = 3,
+    size_multiplier: float = 4.0,
+    track_deferred_keys: bool = False,
+) -> List:
     return [
         LRUCache(capacity_bytes),
         SieveCache(capacity_bytes),
-        SizeAwareSieveCache(capacity_bytes, size_threshold_ratio=threshold_ratio,
-                            large_protect_hits=large_protect_hits),
-        AdaptiveSizeAwareSieveCache(capacity_bytes, initial_ratio=threshold_ratio,
-                                    large_protect_hits=large_protect_hits),
+        SizeAwareSieveCache(
+            capacity_bytes,
+            size_threshold_ratio=threshold_ratio,
+            large_protect_hits=large_protect_hits,
+            size_multiplier=size_multiplier,
+            track_deferred_keys=track_deferred_keys,
+        ),
+        AdaptiveSizeAwareSieveCache(
+            capacity_bytes,
+            initial_ratio=threshold_ratio,
+            initial_multiplier=size_multiplier,
+            large_protect_hits=large_protect_hits,
+            track_deferred_keys=track_deferred_keys,
+        ),
         GreedyDualSizeCache(capacity_bytes),
         GreedyDualSizeCache(capacity_bytes, use_frequency=True),
     ]

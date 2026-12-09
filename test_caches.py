@@ -121,10 +121,10 @@ class TestSizeAwareSieve(unittest.TestCase):
         sv = SieveCache(cap).run_trace(t).object_misses
         self.assertGreater(sa / sv, 1.8)
 
-    def test_adaptive_ratio_stays_in_bounds(self):
-        a = AdaptiveSizeAwareSieveCache(10 * 1024 * 1024, initial_ratio=0.05)
+    def test_adaptive_multiplier_stays_in_bounds(self):
+        a = AdaptiveSizeAwareSieveCache(10 * 1024 * 1024, initial_multiplier=4.0)
         a.run_trace(generate_cdn_mixed_workload(num_requests=10000))
-        self.assertTrue(a.min_ratio <= a.ratio <= a.max_ratio)
+        self.assertTrue(a.min_multiplier <= a.size_multiplier <= a.max_multiplier)
 
 
 class TestGDS(unittest.TestCase):
