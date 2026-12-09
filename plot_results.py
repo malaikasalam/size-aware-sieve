@@ -190,7 +190,7 @@ def plot_tradeoff(summary: pd.DataFrame, frac: float = 0.05) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. Threshold sensitivity
+# 3. Multiplier sensitivity
 # ---------------------------------------------------------------------------
 def plot_sensitivity(sens: pd.DataFrame) -> None:
     """Paired differences vs plain SIEVE on the same trace (removes seed-to-seed level shifts)."""
@@ -199,38 +199,46 @@ def plot_sensitivity(sens: pd.DataFrame) -> None:
     pp = matplotlib.ticker.FuncFormatter(
         lambda v, _: "0" if abs(v) < 1e-9 else (f"{v:+.0f} pp" if abs(v - round(v)) < 1e-6 else f"{v:+.1f} pp"))
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.6))
-    for protect, ls, mk, alpha in ((1, "--", "o", 0.55), (2, "-", "^", 1.0)):
-        s = g[g.large_protect_hits == protect].sort_values("threshold_ratio")
-        lab = f"SA-SIEVE, large objects need {protect} hit{'s' if protect > 1 else ''} to survive"
+    protects = sorted(g.large_protect_hits.unique())
+    p_low, p_high = protects[0], protects[-1]
+    for protect, ls, mk, alpha in ((p_low, "--", "o", 0.55), (p_high, "-", "^", 1.0)):
+        s = g[g.large_protect_hits == protect].sort_values("size_multiplier")
+        lab = (
+            "SA-SIEVE: gate only (max 1 hit)"
+            if protect == 1
+            else f"SA-SIEVE: gate + tiered survival (up to {protect} hits)"
+        )
         for ax, m, sd in ((axes[0], "omr_delta_pp", "omr_delta_std"),
                           (axes[1], "bmr_delta_pp", "bmr_delta_std")):
-            ax.fill_between(s.threshold_ratio, s[m] - s[sd], s[m] + s[sd], color=col,
+            ax.fill_between(s.size_multiplier, s[m] - s[sd], s[m] + s[sd], color=col,
                             alpha=0.13 * alpha, linewidth=0)
-            ax.plot(s.threshold_ratio, s[m], ls, marker=mk, color=col, lw=2, label=lab, alpha=alpha,
+            ax.plot(s.size_multiplier, s[m], ls, marker=mk, color=col, lw=2, label=lab, alpha=alpha,
                     markeredgecolor="white")
     for ax in axes[:2]:
         ax.axhline(0, color=STYLES["SIEVE"]["color"], lw=1.6, ls="-.", label="Plain SIEVE (zero line)")
         ax.set_xscale("log")
-        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v * 100:g}%"))
-        ax.set_xlabel("Size threshold T (% of cache capacity, log scale)")
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}×"))
+        ax.set_xlabel("Size multiplier α (× running median, log scale)")
         ax.yaxis.set_major_formatter(pp)
     axes[0].set_title("Change in object miss ratio vs SIEVE")
     axes[1].set_title("Change in byte miss ratio vs SIEVE")
     axes[0].set_ylabel("Percentage points (below 0 = better)")
 
-    s2 = g[g.large_protect_hits == 2].sort_values("threshold_ratio")
+    s2 = g[g.large_protect_hits == p_high].sort_values("size_multiplier")
     xs, ys = s2.bmr_delta_pp.values, s2.omr_delta_pp.values
     ax = axes[2]
     ax.axhline(0, color=GRID, lw=1)
     ax.axvline(0, color=GRID, lw=1)
     ax.plot(xs, ys, "-", color=col, lw=2, marker="^", markeredgecolor="white",
-            label="SA-SIEVE (2 hits), T from 0.5% up to 100%")
+            label=f"SA-SIEVE (tiered, k_max={p_high}), α from 1.5× up to 1000×")
     ax.scatter([0], [0], marker="s", s=80, color=STYLES["SIEVE"]["color"], zorder=5,
                label="Plain SIEVE")
-    for i in (0, 1, 2, 4):
-        r = s2.iloc[i]
-        ax.annotate(f"T={r.threshold_ratio:.1%}", (r.bmr_delta_pp, r.omr_delta_pp), xytext=(7, -3),
-                    textcoords="offset points", fontsize=8, color=TEXT_2)
+    for mult_label in (1.5, 4.0, 8.0, 16.0):
+        sub = s2[s2.size_multiplier == mult_label]
+        if not sub.empty:
+            r = sub.iloc[0]
+            ax.annotate(f"α={r.size_multiplier:g}×", (r.bmr_delta_pp, r.omr_delta_pp), xytext=(7, -3),
+                        textcoords="offset points", fontsize=8, color=TEXT_2)
     ax.set_title("Trade-off path (paired, vs SIEVE)")
     ax.set_xlabel("Change in byte miss ratio")
     ax.set_ylabel("Change in object miss ratio")

@@ -1,9 +1,9 @@
 """
 Sensitivity and overhead analysis for Size-Aware SIEVE.
 
-1. Threshold sweep on the Lognormal Web workload (continuous sizes, so the curve is
-   smooth rather than a step) at three capacities, with both survival rules
-   (large_protect_hits = 1 and 2). Produces the OMR vs BMR trade-off path.
+1. Multiplier sweep on the Lognormal Web workload (continuous heavy-tailed sizes)
+   at three capacities, comparing gate-only (large_protect_hits = 1) vs gate +
+   2-bit tiered survival (large_protect_hits = 3). Produces the OMR vs BMR trade-off.
 2. Ghost list size sweep.
 3. Metadata overhead: measured Python bytes per cached object AND the analytical
    per-object cost for a C implementation (what the report should quote).
@@ -26,28 +26,32 @@ from src.workloads import (
 )
 
 OUT = Path("benchmarks")
-RATIOS = [0.005, 0.01, 0.02, 0.03, 0.05, 0.075, 0.10, 0.15, 0.20, 0.30, 0.50, 1.00]
-
-
+MULTIPLIERS = [1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 64.0, 1000.0]
 SEEDS = [42, 7, 123, 2024, 99]
 
 
 def threshold_sweep(traces) -> pd.DataFrame:
-    """Averaged over several seeds so the curve shows the trend, not one trace's noise."""
+    """Sweep size multiplier alpha averaged over several seeds (paired diff vs SIEVE)."""
     raw = []
     for seed, trace in traces:
         for frac in (0.01, 0.05, 0.10):
             cap = capacity_for_fraction(trace, frac)
             base = SieveCache(cap).run_trace(trace)
-            for protect in (1, 2):
-                for r in RATIOS:
-                    c = SizeAwareSieveCache(cap, size_threshold_ratio=r, large_protect_hits=protect)
+            for protect in (1, 3):
+                for mult in MULTIPLIERS:
+                    c = SizeAwareSieveCache(
+                        cap,
+                        size_threshold_ratio=1.0,  # isolate the distribution multiplier sweep
+                        size_multiplier=mult,
+                        large_protect_hits=protect,
+                        track_deferred_keys=True,
+                    )
                     st = c.run_trace(trace)
                     raw.append({
                         "seed": seed,
                         "capacity_fraction": frac,
                         "large_protect_hits": protect,
-                        "threshold_ratio": r,
+                        "size_multiplier": mult,
                         "omr_pct": st.object_miss_ratio * 100,
                         "bmr_pct": st.byte_miss_ratio * 100,
                         "sieve_omr_pct": base.object_miss_ratio * 100,
@@ -57,9 +61,9 @@ def threshold_sweep(traces) -> pd.DataFrame:
                         "deferred_never_returned": c.deferred_never_returned,
                     })
     df = pd.DataFrame(raw)
-    df["omr_delta_pp"] = df.omr_pct - df.sieve_omr_pct   # paired difference vs SIEVE on the same trace
+    df["omr_delta_pp"] = df.omr_pct - df.sieve_omr_pct
     df["bmr_delta_pp"] = df.bmr_pct - df.sieve_bmr_pct
-    keys = ["capacity_fraction", "large_protect_hits", "threshold_ratio"]
+    keys = ["capacity_fraction", "large_protect_hits", "size_multiplier"]
     out = df.groupby(keys).agg(
         omr_pct=("omr_pct", "mean"), omr_std=("omr_pct", "std"),
         bmr_pct=("bmr_pct", "mean"), bmr_std=("bmr_pct", "std"),
@@ -77,11 +81,14 @@ def ghost_sweep(trace) -> pd.DataFrame:
     cap = capacity_for_fraction(trace, 0.05)
     rows = []
     for g in (16, 64, 256, 1024, 4096, 16384):
-        c = SizeAwareSieveCache(cap, size_threshold_ratio=0.05, ghost_max_entries=g)
+        c = SizeAwareSieveCache(cap, size_threshold_ratio=0.05, size_multiplier=4.0, ghost_max_entries=g)
         s = c.run_trace(trace)
-        rows.append({"ghost_entries": g, "omr_pct": round(s.object_miss_ratio * 100, 2),
-                     "bmr_pct": round(s.byte_miss_ratio * 100, 2),
-                     "ghost_admissions": c.ghost_admissions})
+        rows.append({
+            "ghost_entries": g,
+            "omr_pct": round(s.object_miss_ratio * 100, 2),
+            "bmr_pct": round(s.byte_miss_ratio * 100, 2),
+            "ghost_admissions": c.ghost_admissions,
+        })
     return pd.DataFrame(rows)
 
 
@@ -90,20 +97,25 @@ def ghost_sweep(trace) -> pd.DataFrame:
 C_MODEL = {
     "LRU":              {"per_object_bytes": 16 + 16,     "notes": "prev/next pointers"},
     "SIEVE":            {"per_object_bytes": 16 + 16 + 1, "notes": "prev/next + 1 visited bit (1 B padded)"},
-    "Size-Aware SIEVE": {"per_object_bytes": 16 + 16 + 1, "notes": "prev/next + 2-bit counter; plus ghost: 8 B per remembered key"},
-    "GreedyDual-Size":  {"per_object_bytes": 16 + 8 + 8 + 4, "notes": "heap slot (priority + pointer) + index + freq"},
+    "Size-Aware SIEVE": {"per_object_bytes": 16 + 16 + 1, "notes": "prev/next + 2-bit counter; +8 B median float + 8 B per ghost key"},
+    "GreedyDual-Size":  {"per_object_bytes": 16 + 8 + 8 + 4, "notes": "indexed heap slot (priority + pointer) + heap index + freq"},
 }
 
 
 def metadata_overhead(trace, cap) -> pd.DataFrame:
     rows = []
-    for p in [LRUCache(cap), SieveCache(cap), SizeAwareSieveCache(cap, 0.05), GreedyDualSizeCache(cap)]:
+    for p in [LRUCache(cap), SieveCache(cap), SizeAwareSieveCache(cap, 0.05, size_multiplier=4.0), GreedyDualSizeCache(cap)]:
         p.run_trace(trace)
         if isinstance(p, GreedyDualSizeCache):
-            p._compact()  # count live structure only
             n = len(p.in_cache)
-            meas = (sys.getsizeof(p.in_cache) + sys.getsizeof(p.priorities) + sys.getsizeof(p.freq)
-                    + sys.getsizeof(p.heap) + sum(sys.getsizeof(e) for e in p.heap))
+            meas = (
+                sys.getsizeof(p.in_cache)
+                + sys.getsizeof(p.priorities)
+                + sys.getsizeof(p.freq)
+                + sys.getsizeof(p.heap.a)
+                + sys.getsizeof(p.heap.pos)
+                + sum(sys.getsizeof(e) for e in p.heap)
+            )
             ghost = 0
         else:
             n = len(p.map)
@@ -131,7 +143,7 @@ def main() -> None:
 
     sens = threshold_sweep(traces)
     sens.to_csv(OUT / "sensitivity_results.csv", index=False)
-    print(f"=== Threshold sweep (Lognormal Web, 5% capacity, mean of {len(SEEDS)} seeds) ===")
+    print(f"=== Multiplier sweep (Lognormal Web, 5% capacity, mean of {len(SEEDS)} seeds) ===")
     print(sens[sens.capacity_fraction == 0.05].to_string(index=False))
 
     gs = ghost_sweep(logn)
