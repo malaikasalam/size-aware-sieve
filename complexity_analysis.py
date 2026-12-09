@@ -11,12 +11,13 @@ objects of size 8, 5% very large objects of size 20) so Size-Aware SIEVE genuine
 exercises its O(1) running-median tracker, ghost admission gate, multi-eviction
 loops, and 2-bit tiered survival (need = 1, 2, 3) at every cache scale n.
 
-Expected scaling as cache capacity grows (n from 1k to 64k objects):
+Steady-state warm-up: every policy is first filled with an initial pass of distinct
+objects plus random warm-up accesses until it is actively evicting, so every data
+point n measures true full-cache steady state with identical post-warmup length.
+
+Expected scaling as cache size n grows (1k to 64k objects):
   LRU, SIEVE, Size-Aware SIEVE : flat O(1) amortized per request
   GreedyDual-Size              : grows linearly with log2(n)
-
-Also verifies the amortized hand bound: each hand step clears a counter incremented
-only by hits, so hand_steps_in_window <= hits_in_window + cached_objects_at_start.
 
 Output: benchmarks/complexity.csv
 """
@@ -33,13 +34,15 @@ from src.gds import GreedyDualSizeCache
 from src.workloads import _zipf_cdf, _sample_zipf
 
 SIZES_N = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000]
+MEASURE_REQS = 60_000
 OUT = Path("benchmarks/complexity.csv")
 
 
 def variable_size_zipf_trace(n_cache: int, seed: int = 1):
     """
-    Variable-size Zipf trace whose steady-state cache holds ~n_cache objects.
-    90% small (size 1), 5% large (size 8 > T=4 -> need=2), 5% huge (size 20 >= 4T -> need=3).
+    Generate (warmup_trace, measure_trace) on a variable-size Zipf universe.
+    Warmup deterministically fills the cache with distinct objects first, followed
+    by Zipf traffic so every policy begins the measurement window 100% full.
     """
     rng = random.Random(seed)
     universe = 4 * n_cache
@@ -53,20 +56,24 @@ def variable_size_zipf_trace(n_cache: int, seed: int = 1):
             sizes.append(8)
         else:
             sizes.append(20)
-    warm = 2 * n_cache
-    measure = max(80_000, 2 * n_cache)
-    trace = []
-    for _ in range(warm + measure):
+
+    # Deterministic fill pass guarantees every policy reaches full capacity before measuring.
+    fill = [(f"k{i}", sizes[i]) for i in range(min(universe, int(n_cache * 2.2)))]
+    warm_zipf = []
+    for _ in range(max(10_000, n_cache)):
         idx = _sample_zipf(cdf, rng)
-        trace.append((f"k{idx}", sizes[idx]))
-    return trace, warm
+        warm_zipf.append((f"k{idx}", sizes[idx]))
+    measure = []
+    for _ in range(MEASURE_REQS):
+        idx = _sample_zipf(cdf, rng)
+        measure.append((f"k{idx}", sizes[idx]))
+    return fill + warm_zipf, measure
 
 
 def main() -> None:
     rows = []
     for n in SIZES_N:
-        trace, warm = variable_size_zipf_trace(n)
-        # Capacity calibrated so steady-state caches hold ~n objects despite variable sizes.
+        warm_trace, measure_trace = variable_size_zipf_trace(n)
         cap = int(n * 1.6)
         for make in (
             lambda: LRUCache(cap),
@@ -77,7 +84,7 @@ def main() -> None:
             times = []
             for _rep in range(3):
                 p = make()
-                for k, s in trace[:warm]:
+                for k, s in warm_trace:
                     p.access(k, s)
                 ops0, req0, ev0 = p.ops, p.total_requests, p.evictions
                 hits0 = p.object_hits
@@ -88,7 +95,7 @@ def main() -> None:
                     pop_cmp0 = p.heap.pop_comparisons
                     pops0 = p.heap.pops
                 t = time.perf_counter()
-                for k, s in trace[warm:]:
+                for k, s in measure_trace:
                     p.access(k, s)
                 times.append(time.perf_counter() - t)
 

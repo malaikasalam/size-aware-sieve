@@ -61,7 +61,9 @@ class SizeAwareSieveCache(SieveCache):
         self.cap_threshold_bytes = max(1, int(capacity_bytes * size_threshold_ratio))
         self.size_multiplier = size_multiplier
         self.median_step = median_step
-        self._log_median: Optional[float] = None
+        self._step_up = 2.0 ** median_step
+        self._step_down = 2.0 ** (-median_step)
+        self._median_est: Optional[float] = None
         self.threshold_bytes = self.cap_threshold_bytes
 
         self.ghost_max_entries = max(1, ghost_max_entries)
@@ -77,29 +79,33 @@ class SizeAwareSieveCache(SieveCache):
         self._deferred_keys: Set[Any] = set()
         self._deferred_returned: Set[Any] = set()
 
-    # ---- O(1) streaming object-size scale ----
+    # ---- O(1) streaming object-size scale (multiplicative running median) ----
     def _recompute_threshold(self) -> None:
-        if self.size_multiplier is None or self._log_median is None:
+        if self.size_multiplier is None or self._median_est is None:
             self.threshold_bytes = self.cap_threshold_bytes
             return
-        dist_threshold = int((2.0 ** self._log_median) * self.size_multiplier)
+        dist_threshold = int(self._median_est * self.size_multiplier)
         self.threshold_bytes = max(1, min(dist_threshold, self.cap_threshold_bytes))
 
     def _update_size_scale(self, size: int) -> None:
         if self.size_multiplier is None:
             return
-        log_s = math.log2(max(1, size))
-        if self._log_median is None:
-            self._log_median = log_s
-        elif log_s > self._log_median:
-            self._log_median += self.median_step
-        elif log_s < self._log_median:
-            self._log_median -= self.median_step
-        self._recompute_threshold()
+        med = self._median_est
+        if med is None:
+            self._median_est = float(max(1, size))
+        elif size > med:
+            self._median_est = med * self._step_up
+        elif size < med:
+            self._median_est = max(1.0, med * self._step_down)
+        else:
+            return
+        dist_threshold = int(self._median_est * self.size_multiplier)
+        cap_t = self.cap_threshold_bytes
+        self.threshold_bytes = 1 if dist_threshold < 1 else (dist_threshold if dist_threshold < cap_t else cap_t)
 
     @property
     def estimated_median_bytes(self) -> float:
-        return (2.0 ** self._log_median) if self._log_median is not None else 0.0
+        return self._median_est if self._median_est is not None else 0.0
 
     # ---- ghost list (bounded FIFO of keys, O(1) each) ----
     def _ghost_contains(self, key: Any) -> bool:
@@ -124,11 +130,12 @@ class SizeAwareSieveCache(SieveCache):
 
     def need_hits(self, size: int) -> int:
         """Number of hits required for an object of `size` to survive one hand pass."""
-        if not self._is_large(size) or self.large_protect_hits == 1:
+        if size <= self.threshold_bytes or self.large_protect_hits == 1:
             return 1
-        ratio = size / self.threshold_bytes
-        tier = 2 + (int(math.log2(ratio)) // 2)
-        return min(self.large_protect_hits, tier)
+        # Integer bit_length avoids floating-point log2: floor(log2(size // T)) = bit_length - 1
+        q = size // self.threshold_bytes
+        tier = 2 + ((q.bit_length() - 1) >> 1)
+        return self.large_protect_hits if tier > self.large_protect_hits else tier
 
     def _on_hit(self, node) -> None:
         need = self.need_hits(node.size)
