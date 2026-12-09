@@ -118,8 +118,14 @@ def parse_uploaded_csv(file_bytes: bytes, max_requests: int) -> List[Tuple[str, 
 
 
 @st.cache_data(show_spinner=False)
-def run_simulation(trace, cap_bytes: int, threshold_pct: float, protect_hits: int, include_offline: bool):
-    online = make_online_policies(cap_bytes, threshold_pct / 100.0, protect_hits)
+def run_simulation(trace, cap_bytes: int, size_multiplier: float, protect_hits: int, include_offline: bool):
+    online = make_online_policies(
+        cap_bytes,
+        threshold_ratio=0.05,
+        large_protect_hits=protect_hits,
+        size_multiplier=size_multiplier,
+        track_deferred_keys=True,
+    )
     n = len(trace)
     window = max(200, n // 40)
     step = max(1, n // 120)
@@ -175,6 +181,7 @@ def run_simulation(trace, cap_bytes: int, threshold_pct: float, protect_hits: in
         "never_returned": sa.deferred_never_returned,
         "returned": sa.deferred_returned,
         "threshold_kb": round(sa.threshold_bytes / 1024, 1),
+        "median_kb": round(sa.estimated_median_bytes / 1024, 1),
     }
     return pd.DataFrame(rows), pd.DataFrame(timeline_rows), offline, ghost, window
 
@@ -184,6 +191,7 @@ def run_simulation(trace, cap_bytes: int, threshold_pct: float, protect_hits: in
 # ---------------------------------------------------------------------------
 PSEUDO = [
     "ACCESS(x, size):",
+    "  update O(1) median; T ← min(α·med, β·C)",
     "  if x in cache:                      ▸ HIT",
     "      x.count ← min(x.count+1, need(x))",
     "      return HIT",
@@ -198,17 +206,18 @@ PSEUDO = [
 ]
 LINES_FOR = {
     "start": [],
-    "hit": [0, 1, 2, 3],
-    "deferred": [0, 1, 4, 5],
-    "admit_small": [0, 1, 4, 11],
-    "admit_small_evict": [0, 1, 4, 7, 8, 9, 10, 11],
-    "admit_verified": [0, 1, 4, 6, 11],
-    "admit_verified_evict": [0, 1, 4, 6, 7, 8, 9, 10, 11],
+    "hit": [0, 1, 2, 3, 4],
+    "deferred": [0, 1, 2, 5, 6],
+    "admit_small": [0, 1, 2, 5, 12],
+    "admit_small_evict": [0, 1, 2, 5, 8, 9, 10, 11, 12],
+    "admit_verified": [0, 1, 2, 5, 7, 12],
+    "admit_verified_evict": [0, 1, 2, 5, 7, 8, 9, 10, 11, 12],
 }
 
-COL_SMALL = "#257de0"     # unvisited small object
-COL_VISITED = "#008a17"   # reused (count ≥ 1)
-COL_LARGE = "#f2a600"     # large object (> T), not yet reused
+COL_SMALL = "#257de0"     # unvisited small object (need = 1)
+COL_VISITED = "#008a17"   # protected (count >= need, survives the hand)
+COL_PARTIAL = "#e67e22"   # large object partially hit (0 < count < need, still vulnerable)
+COL_LARGE = "#f2a600"     # large object (> T), 0 hits
 COL_EMPTY = "rgba(0,0,0,0)"
 
 
@@ -234,10 +243,16 @@ def build_animated_algorithm_figure() -> go.Figure:
         ("css_main", 20), ("api_user", 20), ("js_app", 20), ("img_logo", 20),
         ("css_main", 20), ("pdf_once_1", 60), ("pdf_once_2", 60), ("api_user", 20),
         ("js_app", 20), ("video_hot", 50), ("video_hot", 50), ("video_hot", 50),
-        ("css_main", 20), ("pdf_once_3", 70), ("api_user", 20),
+        ("video_hot", 50), ("css_main", 20), ("pdf_once_3", 70), ("api_user", 20),
     ]
     cap, threshold, max_slots = 100, 30, 6
-    sa = SizeAwareSieveCache(capacity_bytes=cap, size_threshold_ratio=0.30, ghost_max_entries=6)
+    sa = SizeAwareSieveCache(
+        capacity_bytes=cap,
+        size_threshold_ratio=0.30,
+        size_multiplier=None,
+        large_protect_hits=3,
+        ghost_max_entries=6,
+    )
     sv = SieveCache(capacity_bytes=cap)
     lru = LRUCache(capacity_bytes=cap)
     rows_y = {"sa": 2.0, "sv": 1.0, "lru": 0.0}
@@ -250,15 +265,25 @@ def build_animated_algorithm_figure() -> go.Figure:
             if kind != "lru" and curr is cache.hand:
                 hand_x = cursor + curr.size / 2.0
             large = curr.size > threshold
-            if kind != "lru" and visited:
+            need = cache.need_hits(curr.size) if kind == "sa" else 1
+            if kind != "lru" and visited >= need:
                 color, fcol = COL_VISITED, "white"
+            elif kind == "sa" and large and visited > 0:
+                color, fcol = COL_PARTIAL, "white"
             elif large:
                 color, fcol = COL_LARGE, TEXT
             else:
                 color, fcol = COL_SMALL, "white"
-            lab = f"<b>{curr.key}</b><br>{curr.size}K" + (f" · c={visited}" if kind != "lru" else "")
-            out.append({"base": cursor, "width": curr.size, "label": lab, "color": color, "fcol": fcol,
-                        "hover": f"{curr.key} | {curr.size} KB" + (f" | count {visited}" if kind != "lru" else "")})
+            if kind == "sa":
+                lab = f"<b>{curr.key}</b><br>{curr.size}K · {visited}/{need}"
+                hov = f"{curr.key} | {curr.size} KB | hits {visited}/{need} ({'protected' if visited >= need else 'evictable'})"
+            elif kind == "sv":
+                lab = f"<b>{curr.key}</b><br>{curr.size}K · c={visited}"
+                hov = f"{curr.key} | {curr.size} KB | visited={visited}"
+            else:
+                lab = f"<b>{curr.key}</b><br>{curr.size}K"
+                hov = f"{curr.key} | {curr.size} KB"
+            out.append({"base": cursor, "width": curr.size, "label": lab, "color": color, "fcol": fcol, "hover": hov})
             cursor += curr.size
             curr = curr.next
         if kind != "lru" and hand_x is None and out:
@@ -405,10 +430,14 @@ with c3:
 with c4:
     cap_pct = st.select_slider("Cache (% of footprint)", options=[0.5, 1, 2, 5, 10, 20], value=5)
 with c5:
-    threshold_pct = st.select_slider("Threshold T (% of C)", options=[0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 100],
-                                     value=5)
+    size_multiplier = st.select_slider(
+        "Size multiplier (α × median)",
+        options=[2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 32.0],
+        value=4.0,
+        format_func=lambda v: f"{v:g}×",
+    )
 with c6:
-    protect_hits = st.radio("Large survive after", [2, 1], format_func=lambda v: f"{v} hit{'s' if v > 1 else ''}",
+    protect_hits = st.radio("Max survival hits", [3, 2, 1], format_func=lambda v: f"{v} hit{'s' if v > 1 else ''}",
                             horizontal=False)
 with c7:
     st.markdown("<div style='height: 26px;'></div>", unsafe_allow_html=True)
@@ -430,12 +459,12 @@ cap_bytes = max(1, int(fp * cap_pct / 100))
 
 with st.spinner("Simulating..."):
     df, timeline_df, offline, ghost, window = run_simulation(
-        trace, cap_bytes, float(threshold_pct), int(protect_hits), include_offline)
+        trace, cap_bytes, float(size_multiplier), int(protect_hits), include_offline)
 
 st.caption(
     f"{len(trace):,} requests · footprint {fp / 2**20:,.2f} MB · cache {cap_bytes / 2**20:,.3f} MB "
     f"({cap_pct}% of footprint) · one-hit-wonder objects {one_hit_wonder_ratio(trace):.0%} · "
-    f"T = {ghost['threshold_kb']:,} KB"
+    f"running median ≈ {ghost['median_kb']:,} KB · active T = {ghost['threshold_kb']:,} KB"
 )
 
 # KPI strip
@@ -569,8 +598,8 @@ with tab3:
         show_table(pd.DataFrame([
             {"Algorithm": "LRU", "Time": "O(1)", "Why": "hash map + move node to head"},
             {"Algorithm": "SIEVE", "Time": "O(1) amortized", "Why": "each hand step clears a bit set by an earlier hit, or evicts"},
-            {"Algorithm": "Size-Aware SIEVE", "Time": "O(1) amortized", "Why": "same hand argument; ghost list is an O(1) FIFO set"},
-            {"Algorithm": "GreedyDual-Size / GDSF", "Time": "O(log n)", "Why": "binary heap push/pop"},
+            {"Algorithm": "Size-Aware SIEVE", "Time": "O(1) amortized", "Why": "O(1) running-median threshold, O(1) ghost FIFO, 2-bit tiered hand"},
+            {"Algorithm": "GreedyDual-Size / GDSF", "Time": "O(log n)", "Why": "indexed binary min-heap update & pop"},
             {"Algorithm": "Offline bound", "Time": "offline", "Why": "needs the future; reference only"},
         ]))
         extra_cols = [c for c in ["Hand steps / eviction", "Heap comparisons / pop"] if c in df.columns]
@@ -581,9 +610,9 @@ with tab3:
 # ---------------------------------------------------------------------------
 with tab4:
     st.caption(
-        "Blue = small object not reused yet · Green = reused (count ≥ 1, survives the hand) · "
-        "Yellow = large object (> T) not reused yet · ▼ = SIEVE eviction hand. "
-        "Watch pdf_once_* : SIEVE and LRU admit them and lose small objects, Size-Aware SIEVE only "
-        "remembers their keys in the ghost list."
+        "Blue = small object (0/1 hits) · Yellow = large (> T, 0 hits) · "
+        "Orange = large partially reused (1/2 hits, still evictable) · "
+        "Green = protected (hits ≥ need, survives the hand) · ▼ = SIEVE eviction hand. "
+        "Watch pdf_once_* (blocked by the ghost gate) and video_hot (needs 2 hits after admission to turn green)."
     )
     show_chart(build_animated_algorithm_figure())
