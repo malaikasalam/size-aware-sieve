@@ -75,7 +75,7 @@ class TestSieve(unittest.TestCase):
 
 class TestSizeAwareSieve(unittest.TestCase):
     def test_blocks_large_one_hit_wonders(self):
-        cache = SizeAwareSieveCache(capacity_bytes=1000, size_threshold_ratio=0.10)
+        cache = SizeAwareSieveCache(capacity_bytes=1000, size_threshold_ratio=0.10, track_deferred_keys=True)
         for i in range(10):
             cache.access(f"small_{i}", 80)
         for i in range(5):
@@ -87,6 +87,20 @@ class TestSizeAwareSieve(unittest.TestCase):
         cache.access("large_once_0", 500)
         self.assertEqual(cache.ghost_admissions, 1)
         self.assertTrue(cache.access("large_once_0", 500))
+
+    def test_running_median_stays_active_at_large_capacity(self):
+        # Proposal Section 2 scenario: 1 GB cache with 15 KB small files and 15 MB PDFs.
+        # Under fixed T = 0.05 * C = 51.2 MB, 15 MB PDFs were never gated.
+        # Under the O(1) running-median threshold, T tracks ~4 * 15 KB = 60 KB,
+        # so 15 MB one-hit PDFs are reliably blocked even in a 1 GB cache.
+        cap = 1024 * 1024 * 1024  # 1 GB
+        c = SizeAwareSieveCache(capacity_bytes=cap, size_threshold_ratio=0.05, size_multiplier=4.0)
+        for i in range(200):
+            c.access(f"api_{i % 50}", 15 * 1024)
+        for i in range(10):
+            c.access(f"lecture_pdf_{i}", 15 * 1024 * 1024)
+        self.assertEqual(c.ghost_bypasses, 10)
+        self.assertNotIn("lecture_pdf_0", c.map)
 
     def test_ghost_readd_regression(self):
         # Old bug: a removed key left a stale copy in the deque; popping that copy later
@@ -114,6 +128,36 @@ class TestSizeAwareSieve(unittest.TestCase):
         self.assertNotIn("L", c.map)
         self.assertIn("s1", c.map)
 
+    def test_tiered_survival_three_levels(self):
+        # With T = 100 and large_protect_hits = 3:
+        #   size <= 100 -> need 1;  100 < size < 400 -> need 2;  size >= 400 -> need 3.
+        c = SizeAwareSieveCache(500, size_threshold_ratio=0.20, size_multiplier=None, large_protect_hits=3)
+        self.assertEqual(c.need_hits(80), 1)
+        self.assertEqual(c.need_hits(200), 2)
+        self.assertEqual(c.need_hits(400), 3)
+        # Admit huge (400B) via ghost, hit it twice (visited = 2 < 3), then trigger eviction
+        c.access("H", 400)
+        c.access("H", 400)
+        c.access("H", 400)
+        c.access("H", 400)
+        self.assertEqual(c.map["H"].visited, 2)
+        c.access("s1", 80)
+        c.access("s1", 80)  # small, visited = 1 == need(80)
+        c.access("s2", 80)  # forces eviction: H has 2 < 3 -> evicted; s1 survives
+        self.assertNotIn("H", c.map)
+        self.assertIn("s1", c.map)
+
+    def test_bounded_default_metadata(self):
+        # By default, unbounded diagnostic sets are disabled; O(1) counters remain accurate.
+        c = SizeAwareSieveCache(1000, size_threshold_ratio=0.10)
+        for i in range(100):
+            c.access(f"small_{i % 5}", 50)
+        for i in range(50):
+            c.access(f"big_{i}", 500)
+        self.assertEqual(len(c._deferred_keys), 0)
+        self.assertEqual(len(c._deferred_returned), 0)
+        self.assertEqual(c.ghost_bypasses, 50)
+
     def test_adversary_costs_two_misses(self):
         cap = 4 * 1024 * 1024
         t = generate_adversarial_twice(cap, rounds=200)
@@ -126,6 +170,34 @@ class TestSizeAwareSieve(unittest.TestCase):
         a.run_trace(generate_cdn_mixed_workload(num_requests=10000))
         self.assertTrue(a.min_multiplier <= a.size_multiplier <= a.max_multiplier)
 
+    def test_adaptive_recovers_from_hot_large_phase(self):
+        # Regression test for the old latch-open bug: after hot large objects push
+        # size_multiplier above 10x, a cold large phase must decay it back down.
+        mixed_hot = []
+        for i in range(600):
+            mixed_hot.extend([(f"s{i % 20}", 50), (f"s{(i + 1) % 20}", 50), (f"H{i % 8}", 500)])
+        mixed_cold = []
+        for i in range(1200):
+            mixed_cold.extend([(f"s{i % 20}", 50), (f"s{(i + 1) % 20}", 50), (f"C{i}", 500)])
+
+        a = AdaptiveSizeAwareSieveCache(2000, initial_multiplier=4.0)
+        a.run_trace(mixed_hot)
+        after_hot = a.size_multiplier
+        self.assertGreater(after_hot, 4.0)
+
+        byp_before = a.ghost_bypasses
+        a.run_trace(mixed_cold)
+        self.assertLess(a.size_multiplier, after_hot)
+        self.assertGreater(a.ghost_bypasses - byp_before, 200)
+
+    def test_adaptive_does_not_double_count_ghost_ops(self):
+        a = AdaptiveSizeAwareSieveCache(1000, initial_multiplier=4.0)
+        for i in range(20):
+            a.access(f"s{i % 5}", 20)
+        ops_before = a.ops
+        a.access("big_once", 500)  # 1 cache lookup + 1 ghost contains + 1 ghost add = 3 ops
+        self.assertEqual(a.ops - ops_before, 3)
+
 
 class TestGDS(unittest.TestCase):
     def test_heap_stays_bounded(self):
@@ -133,7 +205,24 @@ class TestGDS(unittest.TestCase):
         trace = [(f"k{rng.randint(0, 300)}", 1) for _ in range(50000)]
         g = GreedyDualSizeCache(100)
         g.run_trace(trace)
-        self.assertLessEqual(len(g.heap), 2 * len(g.in_cache) + 65)
+        self.assertEqual(len(g.heap), len(g.in_cache))
+
+    def test_indexed_heap_invariants_with_size_changes(self):
+        rng = random.Random(9)
+        trace = [(f"k{rng.randint(0, 50)}", rng.choice([10, 25, 60, 120])) for _ in range(4000)]
+        for use_f in (False, True):
+            g = GreedyDualSizeCache(500, use_frequency=use_f)
+            g.run_trace(trace)
+            self.assertEqual(len(g.heap), len(g.in_cache))
+            self.assertEqual(len(g.heap.pos), len(g.in_cache))
+            a = g.heap.a
+            for i, item in enumerate(a):
+                self.assertEqual(g.heap.pos[item[2]], i)
+                l, r = 2 * i + 1, 2 * i + 2
+                if l < len(a):
+                    self.assertLessEqual(a[i], a[l])
+                if r < len(a):
+                    self.assertLessEqual(a[i], a[r])
 
     def test_prefers_evicting_large(self):
         g = GreedyDualSizeCache(100)
@@ -164,6 +253,20 @@ class TestOffline(unittest.TestCase):
             b = offline_bound(trace, cap)
             for p in all_online(cap):
                 self.assertLessEqual(b["object_miss_ratio"], p.run_trace(trace).object_miss_ratio + 1e-12)
+
+    def test_belady_versioning_on_size_change(self):
+        # Regression test: (a, 10) overwritten by (a, 20) must NOT remain cached for a later (a, 10).
+        overwrite_trace = [("a", 10), ("a", 20), ("a", 10)]
+        for cls in (BeladyMinCache, BeladySizeCache):
+            c = cls(100)
+            st = c.run_trace(overwrite_trace)
+            self.assertEqual(st.object_hits, 0, cls.__name__)
+            self.assertLessEqual(c.used_bytes, 10, cls.__name__)
+
+        same_version_trace = [("a", 10), ("a", 10), ("a", 20), ("a", 20)]
+        for cls in (BeladyMinCache, BeladySizeCache):
+            st = cls(100).run_trace(same_version_trace)
+            self.assertEqual(st.object_hits, 2, cls.__name__)
 
 
 def run_smoke_benchmark():
