@@ -1,6 +1,7 @@
 \documentclass[conference]{IEEEtran}
 
 \usepackage{cite}
+\usepackage{mathptmx}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
@@ -9,6 +10,9 @@
 \usepackage{hyperref}
 \usepackage{xcolor}
 \usepackage{multirow}
+
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
 
 \hypersetup{
     colorlinks=true,
@@ -19,61 +23,61 @@
 
 \begin{document}
 
-\title{Size-Aware Cache Eviction for Modern Web Workloads: Algorithmic Analysis and Evaluation of an Extended SIEVE Policy}
+\title{Size-Aware Cache Eviction for Modern Web Workloads: Algorithmic Analysis and Evaluation of an Extended SIEVE Policy\thanks{CS-332 Design and Analysis of Algorithms Final Project Report, Group No.~3. Submitted to Dr.~Qurat-ul-Ain, Department of Creative Technologies, Air University, Islamabad.}}
 
 \author{
-\IEEEauthorblockN{Muhammad Ali Hassan}
+\IEEEauthorblockN{Muhammad Ali Hassan (242852)}
 \IEEEauthorblockA{Dept. of Creative Technologies\\
 Air University, Islamabad\\
-242852@students.au.edu.pk}
+\href{mailto:242852@students.au.edu.pk}{242852@students.au.edu.pk}}
 \and
-\IEEEauthorblockN{Malaika Salam}
+\IEEEauthorblockN{Malaika Salam (241963)}
 \IEEEauthorblockA{Dept. of Creative Technologies\\
 Air University, Islamabad\\
-241963@students.au.edu.pk}
+\href{mailto:241963@students.au.edu.pk}{241963@students.au.edu.pk}}
 \and
-\IEEEauthorblockN{Ayesha Saleh}
+\IEEEauthorblockN{Ayesha Saleh (242893)}
 \IEEEauthorblockA{Dept. of Creative Technologies\\
 Air University, Islamabad\\
-242893@students.au.edu.pk}
+\href{mailto:242893@students.au.edu.pk}{242893@students.au.edu.pk}}
 }
 
 \maketitle
 
 \begin{abstract}
-Modern web caches and Content Delivery Networks (CDNs) serve workloads dominated by one-hit wonders and extreme object-size skew spanning bytes to tens of megabytes. While SIEVE (USENIX NSDI 2024) achieves strong scan resistance in $O(1)$ amortized time using a single FIFO queue, a 1-bit visited flag, and a moving eviction hand, standard SIEVE is completely size-unaware: a single unverified multi-megabyte object enters immediately and displaces hundreds of hot small objects. Conversely, classical size-aware policies such as GreedyDual-Size (GDS) and GDSF maintain priority queues at $O(\log n)$ time per operation and often degrade Byte Miss Ratio (BMR). We design, formally analyze, and experimentally evaluate \textbf{Size-Aware SIEVE} and its \textbf{Adaptive} variant, extending SIEVE with three $O(1)$ mechanisms: (i) a single-float multiplicative running-median scale estimator that prevents capacity-threshold collapse across arbitrary cache sizes, (ii) a bounded FIFO ghost admission gate, and (iii) 2-bit logarithmic size-tiered survival inside SIEVE's eviction hand, paired with an anti-latch adaptive controller. Using the potential method, we prove strict $O(1)$ amortized time per request alongside inductive capacity and termination invariants, and establish both the $k$-competitive uniform lower bound and a $2$-competitive adversarial lower bound on deferred admission. Across five multi-seed synthetic workloads and two 100k-request real production traces (Twitter \texttt{cluster52} and Wikimedia 2019 Upload CDN), Size-Aware SIEVE reduces mean competitive ratio vs.\ plain SIEVE from $2.43\times$ to $1.34\times$ on CDN Mixed, $2.75\times$ to $1.37\times$ on Phase Shift, and $1.25\times$ to $1.08\times$ on Sequential Scan Bursts (outperforming GDSF), while cutting misses on real Wikimedia 2019 CDN traffic by up to $3.92$ percentage points over SIEVE and $7.0$ percentage points over LRU at $6$--$8\times$ fewer elementary operations per request than GDS/GDSF.
+Modern web caches and Content Delivery Networks (CDNs) serve workloads dominated by single use objects and extreme size skew spanning bytes to tens of megabytes. While SIEVE (USENIX NSDI 2024) achieves strong scan resistance in $O(1)$ amortized time using a single FIFO queue, a 1 bit visited flag, and a moving eviction hand, standard SIEVE ignores object sizes: a single unverified large file enters immediately and displaces hundreds of popular small files. Conversely, classical size aware policies such as GreedyDual-Size (GDS) and GDSF maintain priority queues at $O(\log n)$ time per operation and often degrade Byte Miss Ratio (BMR). We design, formally analyze, and experimentally evaluate \textbf{Size-Aware SIEVE} and its \textbf{Adaptive} variant, extending SIEVE with three $O(1)$ mechanisms: (i) a single float multiplicative running median scale estimator that prevents capacity threshold collapse across arbitrary cache sizes, (ii) a bounded FIFO ghost admission gate, and (iii) 2 bit logarithmic tiered survival inside SIEVE's eviction hand, paired with an adaptive controller that avoids latching open. Using the potential method, we prove strict $O(1)$ amortized runtime alongside inductive capacity and termination invariants, and establish both the $k$ competitive uniform lower bound and a $2$ competitive adversarial lower bound on deferred admission. Across five synthetic workloads (five seeds each) and two 100k request real production traces (Twitter \texttt{cluster52} and Wikimedia 2019 Upload CDN), Size-Aware SIEVE reduces mean competitive ratio relative to plain SIEVE from $2.43\times$ to $1.34\times$ on CDN Mixed, $2.75\times$ to $1.37\times$ on Phase Shift, and $1.25\times$ to $1.08\times$ on Scan Bursts (outperforming GDSF), while cutting misses on real Wikimedia 2019 CDN traffic by up to $3.92$ percentage points over SIEVE and $7.00$ percentage points over LRU at $6$ to $8\times$ fewer elementary operations per request than GDS and GDSF.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Cache eviction, SIEVE, variable-size caching, amortized analysis, competitive analysis, GreedyDual-Size, CDN workloads.
+Cache eviction, SIEVE, variable size caching, amortized analysis, competitive analysis, GreedyDual-Size, CDN workloads.
 \end{IEEEkeywords}
 
 \section{Introduction}
-In-memory caches (RAM) sit in front of slower storage tiers and origin servers in browsers, key-value stores, and Content Delivery Networks (CDNs). Because fast memory is expensive and capacity-constrained, an online cache eviction algorithm must decide in real time which objects to admit and evict without knowledge of future requests.
+Fast RAM caches sit in front of slower disks and backend origin servers across web portals, key value stores, and Content Delivery Networks (CDNs). Because RAM capacity is tightly limited, an online cache eviction algorithm must decide in real time which objects to admit and evict with no knowledge of future requests.
 
-For decades, Least Recently Used (LRU) served as the default eviction policy. However, large-scale empirical studies show that LRU performs poorly on modern web traffic for two compounding reasons:
+For decades, Least Recently Used (LRU) served as the default policy. Empirical studies show that LRU degrades severely on modern web traffic for two compounding reasons:
 \begin{enumerate}
-    \item \textbf{One-Hit-Wonder Pollution:} Across 6,594 production traces, Yang et al.~\cite{yang2023s3fifo} observed that at cache sizes of 1\%--10\% of total footprint, roughly 72\%--78\% of cached objects are never requested again before eviction (rising above 90\% on media CDNs such as Wikimedia). Because LRU promotes every newly arriving object to the head of its queue, one-time downloads rapidly flush hot working sets.
-    \item \textbf{Variable Object Sizes:} To solve one-hit-wonder pollution with minimal overhead, Zhang et al.~\cite{zhang2024sieve} introduced \textbf{SIEVE}, a single-queue policy using one visited bit per entry and a moving eviction hand that requires no queue reordering on hits. Yet standard SIEVE treats all objects uniformly on admission and eviction. On a 1~GB university portal or CDN edge cache serving thousands of 5--20~KB API/stylesheet files alongside 15~MB one-time lecture PDFs, admitting a single unverified 15~MB file immediately evicts hundreds of hot small files before SIEVE's hand ever inspects reuse.
+    \item \textbf{Single Use Object Pollution:} Across 6,594 production traces, Yang et al.~\cite{yang2023s3fifo} observed that at cache sizes of 1\% to 10\% of total footprint, roughly 72\% to 78\% of cached objects are never requested again before eviction (rising above 91\% on media CDNs such as Wikimedia). Because LRU promotes every newly arriving object to the head of its queue, single use downloads rapidly flush hot working sets.
+    \item \textbf{Variable Object Sizes:} To solve scan pollution with minimal overhead, Zhang et al.~\cite{zhang2024sieve} introduced \textbf{SIEVE}, a single queue policy using one visited bit per entry and a moving eviction hand that requires no queue reordering on hits. Yet standard SIEVE treats all objects uniformly on admission and eviction. On a 1~GB university portal or CDN edge cache serving thousands of 5 to 20~KB API and stylesheet files alongside 15~MB lecture PDFs, admitting a single unverified 15~MB file immediately evicts hundreds of hot small files before SIEVE's hand ever inspects reuse.
 \end{enumerate}
 
-Classical size-aware web caching algorithms---GreedyDual-Size (GDS)~\cite{cao1997gds} and GreedyDual-Size-Frequency (GDSF)~\cite{jin2000gdsf}---resolve size skew by prioritizing small, popular objects via a priority queue, but incur $O(\log n)$ CPU cost per update/eviction and frequently hurt \emph{Byte Miss Ratio} (BMR) by evicting popular large objects prematurely.
+Classical size aware web caching algorithms, namely GreedyDual-Size (GDS)~\cite{cao1997gds} and GreedyDual-Size-Frequency (GDSF)~\cite{jin2000gdsf}, resolve size skew by prioritizing small popular objects via a priority queue, but incur $O(\log n)$ CPU cost per update and eviction and frequently hurt \emph{Byte Miss Ratio} (BMR) by evicting popular large objects prematurely.
 
-\textbf{Contributions.} We bridge this algorithmic gap with \textbf{Size-Aware SIEVE} and \textbf{Adaptive SA-SIEVE}:
+\textbf{Contributions.} In this CS-332 Design and Analysis of Algorithms project, submitted to Dr.~Qurat-ul-Ain, we bridge this algorithmic gap with \textbf{Size-Aware SIEVE} and \textbf{Adaptive SA-SIEVE}:
 \begin{itemize}
-    \item \textbf{Distribution-Aware $O(1)$ Design:} We replace naive capacity-fraction cutoffs (which silently disable themselves at realistic cache sizes and induce non-monotonicity) with a single-float $O(1)$ multiplicative running-median estimator, a bounded $O(1)$ FIFO ghost admission gate, 2-bit logarithmic size-tiered eviction survival, and an anti-latch adaptive controller.
-    \item \textbf{Formal DAA Analysis:} We provide formal pseudocode, inductive correctness and termination proofs, a potential-function proof of $O(1)$ amortized runtime, C-level metadata accounting, and formal competitive lower bounds (Sleator--Tarjan $k$-competitiveness and a $2\times$ admission-gate adversary).
-    \item \textbf{Comprehensive Evaluation \& Visual Demo:} We benchmark six online policies (LRU, SIEVE, Size-Aware SIEVE, Adaptive SA-SIEVE, indexed-heap GDS, GDSF) against an offline bound across five synthetic workloads (5 seeds each) and two real production traces (Twitter \texttt{cluster52}~\cite{yang2020twitter} and Wikimedia 2019 Upload CDN), paired with both an offline zero-install interactive browser demo (\texttt{demo.html}) and a Streamlit simulator.
+    \item \textbf{Distribution Aware $O(1)$ Design:} We replace fixed capacity cutoffs (which silently disable themselves at realistic cache sizes and induce non monotonicity) with a single float $O(1)$ multiplicative running median estimator, a bounded $O(1)$ FIFO ghost admission gate, 2 bit logarithmic tiered eviction survival, and an adaptive controller with latch recovery.
+    \item \textbf{Formal DAA Analysis:} We provide formal pseudocode, inductive correctness and termination proofs, a potential function proof of $O(1)$ amortized runtime, C level metadata accounting, and formal competitive lower bounds (Sleator and Tarjan $k$ competitiveness and a $2\times$ admission gate adversary).
+    \item \textbf{Comprehensive Evaluation and Visual Demo:} We benchmark six online policies (LRU, SIEVE, Size-Aware SIEVE, Adaptive SA-SIEVE, indexed heap GDS, GDSF) against an offline bound across five synthetic workloads (5 seeds each) and two real production traces (Twitter \texttt{cluster52}~\cite{yang2020twitter} and Wikimedia 2019 Upload CDN), paired with both an offline interactive browser demo (\texttt{demo.html}) and a Streamlit simulator.
 \end{itemize}
 
 \section{Literature Review}
 \label{sec:related}
 
-\textbf{Offline Bounds and Complexity.} Belady's MIN algorithm~\cite{belady1966min} evicts the object whose next request lies furthest in the future and is provably optimal for \emph{equal-size} caching. Under variable object sizes (generalized caching), however, computing the exact offline optimum is NP-hard~\cite{chrobak2012gen}. We therefore use the per-metric minimum of two strong offline heuristics with admission bypass---\texttt{Belady MIN} and \texttt{Belady-Size} (which evicts the object maximizing $(\text{next\_use} - t)\cdot\text{size}$)---as an empirical \emph{offline bound}.
+\textbf{Offline Bounds and NP Hardness.} Belady's MIN algorithm~\cite{belady1966min} evicts the object whose next request lies furthest in the future and is provably optimal for \emph{equal size} caching. Under variable object sizes (generalized caching), however, computing the exact offline optimum is NP hard~\cite{chrobak2012gen}. We therefore use the per metric minimum of two strong offline heuristics with admission bypass, \texttt{Belady MIN} and \texttt{Belady-Size} (which evicts the object maximizing $(\text{next\_use} - t)\cdot\text{size}$), as an empirical \emph{offline bound}.
 
-\textbf{Classical Size-Aware Policies.} Cao and Irani~\cite{cao1997gds} introduced GreedyDual-Size (GDS), assigning priority $H(p) = L + c(p)/\text{size}(p)$ (unit cost $c(p)=1$ for object miss minimization), where inflation factor $L$ tracks the last evicted priority. Jin and Bestavros~\cite{jin2000gdsf} extended this to GDSF using $H(p) = L + \text{freq}(p)/\text{size}(p)$. Both rely on binary min-heaps costing $O(\log n)$ per eviction and hit update.
+\textbf{Classical Heap Policies.} Cao and Irani~\cite{cao1997gds} introduced GreedyDual-Size (GDS), assigning priority $H(p) = L + c(p)/\text{size}(p)$ (unit cost $c(p)=1$ for object miss minimization), where inflation factor $L$ tracks the last evicted priority. Jin and Bestavros~\cite{jin2000gdsf} extended this to GDSF using $H(p) = L + \text{freq}(p)/\text{size}(p)$. Both rely on binary min heaps costing $O(\log n)$ per eviction and hit update.
 
-\textbf{Modern CDN and $O(1)$ Eviction.} Modern CDN policies include AdaptSize~\cite{berger2017adaptsize} (probabilistic size-based admission $e^{-s/c}$ tuned via Markov modeling), LHD~\cite{beckmann2018lhd} (conditional hit-density eviction), and LRB~\cite{song2020lrb} (machine-learned Belady approximation). In parallel, S3-FIFO~\cite{yang2023s3fifo} and SIEVE~\cite{zhang2024sieve} demonstrated that simple $O(1)$-amortized FIFO queues with ghost filtering or lazy visited bits rival complex eviction algorithms while avoiding lock contention on hits. Very recently, Tanvir and Kesidis~\cite{tanvir2026size} initiated analytical working-set approximations for length-aware SIEVE. Our work focuses on an algorithmic, strictly $O(1)$-amortized practical construction with formal DAA proofs and empirical verification against indexed-heap GDS/GDSF. Table~\ref{tab:landscape} summarizes the landscape.
+\textbf{Modern CDN and $O(1)$ Eviction.} Modern CDN policies include AdaptSize~\cite{berger2017adaptsize} (probabilistic size based admission $e^{-s/c}$ tuned via Markov modeling), LHD~\cite{beckmann2018lhd} (conditional hit density eviction), and LRB~\cite{song2020lrb} (machine learned Belady approximation). In parallel, S3-FIFO~\cite{yang2023s3fifo} and SIEVE~\cite{zhang2024sieve} demonstrated that simple $O(1)$ amortized FIFO queues with ghost filtering or lazy visited bits rival complex eviction algorithms while avoiding lock contention on hits. Very recently, Tanvir and Kesidis~\cite{tanvir2026size} initiated analytical working set approximations for length aware SIEVE. Our work focuses on a strictly $O(1)$ amortized practical construction with formal DAA proofs and empirical verification against indexed heap GDS and GDSF. Table~\ref{tab:landscape} summarizes the landscape.
 
 \begin{table}[t]
 \centering
@@ -82,14 +86,14 @@ Classical size-aware web caching algorithms---GreedyDual-Size (GDS)~\cite{cao199
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-\textbf{Policy} & \textbf{Time / Req} & \textbf{C Meta / Obj} & \textbf{Size-Aware} & \textbf{Scan-Resist.} \\
+\textbf{Policy} & \textbf{Time / Req} & \textbf{C Meta / Obj} & \textbf{Size} & \textbf{Scan} \\
 \midrule
 LRU & $O(1)$ & 32 B & No & No \\
 SIEVE~\cite{zhang2024sieve} & $O(1)$ amort. & 33 B & No & Partial \\
 \textbf{SA-SIEVE (Ours)} & \textbf{$O(1)$ amort.} & \textbf{33 B + $8G$} & \textbf{Yes} & \textbf{Yes} \\
-\textbf{Adaptive SA-SIEVE} & \textbf{$O(1)$ amort.} & \textbf{33 B + $8G$} & \textbf{Yes (auto)} & \textbf{Yes} \\
-GDS / GDSF~\cite{cao1997gds,jin2000gdsf} & $O(\log n)$ & 36 B & Yes & Moderate \\
-Belady MIN / Size & Offline & --- & MIN: No / Size: Yes & Oracle \\
+\textbf{Adaptive SA-SIEVE} & \textbf{$O(1)$ amort.} & \textbf{33 B + $8G$} & \textbf{Auto} & \textbf{Yes} \\
+GDS / GDSF~\cite{cao1997gds,jin2000gdsf} & $O(\log n)$ & 36 B & Yes & Mod. \\
+Belady MIN / Size & Offline & N/A & No / Yes & Oracle \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -98,12 +102,12 @@ Belady MIN / Size & Offline & --- & MIN: No / Size: Yes & Oracle \\
 \label{sec:algo}
 
 \subsection{Why Fixed Capacity Thresholds Fail}
-A naive approach classifies an object as large if $s > \beta C$ (e.g., $\beta = 0.05$). This suffers from two fatal defects: (1) \emph{scale collapse}---on a 1~GB cache with 15~MB PDFs, $\beta C = 51.2$~MB exceeds every object, turning the policy into plain SIEVE (similarly on Twitter \texttt{cluster52} where objects are $\le 4.5$~KB); and (2) \emph{non-monotonicity}---increasing cache capacity $C$ can raise $\beta C$ past the workload's large objects, disabling filtering and \emph{worsening} miss ratio when RAM grows.
+A naive approach classifies an object as large if $s > \beta C$ (for example, $\beta = 0.05$). This suffers from two defects: (1) \emph{scale collapse}, where on a 1~GB cache with 15~MB PDFs, $\beta C = 51.2$~MB exceeds every object, turning the policy into plain SIEVE (similarly on Twitter \texttt{cluster52} where objects are at most $4.5$~KB); and (2) \emph{non monotonicity}, where increasing cache capacity $C$ can raise $\beta C$ past the workload's large objects, disabling filtering and \emph{worsening} miss ratio when RAM grows.
 
 \subsection{Three $O(1)$ Mechanisms}
 Size-Aware SIEVE extends SIEVE's doubly linked FIFO queue and moving hand with three $O(1)$ components:
 
-\subsubsection{$O(1)$ Multiplicative Running-Median Threshold}
+\subsubsection{$O(1)$ Multiplicative Running Median Threshold}
 Inspired by frugal streaming quantile estimation~\cite{ma2013frugal}, we maintain one scalar estimate $m$ of the workload's median object size. On each request of size $s \ge 1$, with step $\eta = 0.005$ ($u = 2^{\eta} \approx 1.00347$, $d = 2^{-\eta} \approx 0.99654$):
 \begin{equation}
 m \leftarrow
@@ -113,18 +117,18 @@ m \cdot u & \text{if } s > m,\\
 \end{cases}
 \label{eq:median}
 \end{equation}
-Because updates depend only on the \emph{sign} of $s - m$, $m$ is immune to extreme multi-megabyte outliers and resistant to sudden scan bursts. The active size threshold is then:
+Because updates depend only on the \emph{sign} of $s - m$, $m$ is immune to huge outliers and resistant to sudden scan bursts. The active size threshold is:
 \begin{equation}
 T = \max\Big(1,\; \min\big(\lfloor \alpha \cdot m \rfloor,\; \lfloor \beta \cdot C \rfloor\big)\Big),
 \label{eq:threshold}
 \end{equation}
-with defaults $\alpha = 4.0$ and $\beta = 0.05$. This adapts seamlessly from 54-byte KV stores to 1~GB CDN caches with 15~MB PDFs.
+with defaults $\alpha = 4.0$ and $\beta = 0.05$. This adapts seamlessly from 54 byte KV stores to 1~GB CDN caches with 15~MB PDFs.
 
 \subsubsection{Bounded FIFO Ghost Admission Gate}
-If a missed object satisfies $s > T$ (and $s \le C$), it is not admitted on its first request. Only its key (8~bytes) is inserted into a bounded FIFO ghost table (\texttt{OrderedDict}, capacity $G = 4096$, $O(1)$ lookup/insert/evict). If the key returns while still in the ghost table, it is removed from the ghost table and admitted to RAM.
+If a missed object satisfies $s > T$ (and $s \le C$), it is not admitted on its first request. Only its key (8~bytes) is inserted into a bounded FIFO ghost table (\texttt{OrderedDict}, capacity $G = 4096$, $O(1)$ lookup, insert, and evict). If the key returns while still in the ghost table, it is removed from the ghost table and admitted to RAM.
 
-\subsubsection{2-Bit Logarithmic Size-Tiered Survival}
-While plain SIEVE gives every object a 1-bit survival flag, a large object occupies the space of dozens of small objects and should prove stronger reuse before surviving an eviction sweep. We define the required hit count:
+\subsubsection{2 Bit Logarithmic Tiered Survival}
+While plain SIEVE gives every object a 1 bit survival flag, a large object occupies the space of dozens of small objects and should prove stronger reuse before surviving an eviction sweep. We define the required hit count:
 \begin{equation}
 \mathrm{need}(s) =
 \begin{cases}
@@ -133,10 +137,10 @@ While plain SIEVE gives every object a 1-bit survival flag, a large object occup
 \end{cases}
 \label{eq:need}
 \end{equation}
-computed in $O(1)$ integer arithmetic via \texttt{bit\_length}. With default $k_{\max} = 3$, small objects ($s \le T$) need 1 hit, moderately large objects ($T < s < 4T$) need 2 hits, and huge objects ($s \ge 4T$) need 3 hits. Every counter remains in $\{0,1,2,3\}$, requiring exactly \textbf{2 bits} per cached object.
+computed in $O(1)$ integer arithmetic via \texttt{bit\_length}. With default $k_{\max} = 3$, small objects ($s \le T$) need 1 hit, large objects ($T < s < 4T$) need 2 hits, and very large objects ($s \ge 4T$) need 3 hits. Every counter remains in $\{0,1,2,3\}$, requiring exactly \textbf{2 bits} per cached object.
 
-\subsection{Anti-Latch Adaptive Variant}
-Deferred admission charges returning large objects one extra miss. \textbf{Adaptive SA-SIEVE} adapts $\alpha \in [2, 64]$ over windows of $W_L = 50$ large misses: if ghost return rate $r > 0.35$, it relaxes $\alpha \leftarrow \min(64, 1.25\alpha)$; if $r < 0.15$, it tightens $\alpha \leftarrow \max(2, 0.80\alpha)$. Crucially, a naive controller that only counts large misses \emph{permanently latches open} once $T$ rises above the workload's object sizes. We eliminate this bug via an \textbf{anti-latch decay}: if $W_{\text{all}} = 400$ total misses elapse with fewer than 10 large misses while $\alpha > \alpha_{\min}$, we decay $\alpha \leftarrow \max(\alpha_{\min}, 0.85\alpha)$ to probe lower again.
+\subsection{Adaptive Variant with Latch Recovery}
+Deferred admission charges returning large objects one extra miss. \textbf{Adaptive SA-SIEVE} adapts $\alpha \in [2, 64]$ over windows of $W_L = 50$ large misses: if ghost return rate $r > 0.35$, it relaxes $\alpha \leftarrow \min(64, 1.25\alpha)$; if $r < 0.15$, it tightens $\alpha \leftarrow \max(2, 0.80\alpha)$. Crucially, a naive controller that only counts large misses \emph{permanently latches open} once $T$ rises above the workload's object sizes. We eliminate this bug via a \textbf{latch recovery decay}: if $W_{\text{all}} = 400$ total misses elapse with fewer than 10 large misses while $\alpha > \alpha_{\min}$, we decay $\alpha \leftarrow \max(\alpha_{\min}, 0.85\alpha)$ to probe lower again.
 
 \subsection{Formal Pseudocode}
 Algorithms~\ref{alg:access} and~\ref{alg:evict} specify Size-Aware SIEVE. On a size change for an existing key, the stale copy is dropped first and treated as a new object version (consistent across all online and offline policies).
@@ -192,24 +196,24 @@ Algorithms~\ref{alg:access} and~\ref{alg:evict} specify Size-Aware SIEVE. On a s
 \label{sec:analysis}
 
 \subsection{Correctness and Loop Invariants}
-\textbf{Theorem 1 (Correctness \& Termination).} \emph{For any finite sequence of requests $(k_i, s_i)$ with $s_i > 0$ and capacity $C > 0$, Size-Aware SIEVE maintains: (a) Capacity Invariant $\text{used} = \sum_{x \in \text{map}} x.\text{size} \le C$, (b) Termination of every \textsc{EvictOne} and admission loop, and (c) Ghost Bound $|\text{ghost}| \le G$.}
+\textbf{Theorem 1 (Correctness and Termination).} \emph{For any finite sequence of requests $(k_i, s_i)$ with $s_i > 0$ and capacity $C > 0$, Size-Aware SIEVE maintains: (a) Capacity Invariant $\text{used} = \sum_{x \in \text{map}} x.\text{size} \le C$, (b) Termination of every \textsc{EvictOne} and admission loop, and (c) Ghost Bound $|\text{ghost}| \le G$.}
 
-\emph{Proof.} (a) By induction on request index $t$. Initially $\text{map} = \emptyset$ and $\text{used} = 0 \le C$. On a hit or deferred/oversized miss, $\text{used}$ is unchanged or strictly decreased (stale drop). Before inserting an object of size $s \le C$, the \textbf{while} loop in Algorithm~\ref{alg:access} terminates only when $\text{used} + s \le C$, preserving $\text{used} \le C$ after insertion. (b) Whenever $\text{used} + s > C$ and $s \le C$, we have $\text{used} > 0$, so $|\text{map}| \ge 1$ and $o \neq \textsc{nil}$. In Algorithm~\ref{alg:evict}, every iteration of the inner \textbf{while} loop visits a node with $o.\text{visited} \ge \mathrm{need}(o.\text{size}) \ge 1$ and sets $o.\text{visited} \gets 0$, strictly decreasing the non-negative integer $S = \sum_{x \in \text{map}} x.\text{visited}$. Since no node can be cleared twice before returning to a cleared node (at most $n$ nodes exist), the inner loop halts in at most $n$ steps and evicts one object of size $\ge 1$, strictly reducing $\text{used}$; hence the outer loop halts in at most $n$ evictions. (c) Every \texttt{ghost.add} pops the oldest entry whenever $|\text{ghost}| \ge G$, so $|\text{ghost}| \le G$ holds inductively. $\blacksquare$
+\emph{Proof.} (a) By induction on request index $t$. Initially $\text{map} = \emptyset$ and $\text{used} = 0 \le C$. On a hit or deferred or oversized miss, $\text{used}$ is unchanged or strictly decreased (stale drop). Before inserting an object of size $s \le C$, the \textbf{while} loop in Algorithm~\ref{alg:access} terminates only when $\text{used} + s \le C$, preserving $\text{used} \le C$ after insertion. (b) Whenever $\text{used} + s > C$ and $s \le C$, we have $\text{used} > 0$, so $|\text{map}| \ge 1$ and $o \neq \textsc{nil}$. In Algorithm~\ref{alg:evict}, every iteration of the inner \textbf{while} loop visits a node with $o.\text{visited} \ge \mathrm{need}(o.\text{size}) \ge 1$ and sets $o.\text{visited} \gets 0$, strictly decreasing the nonnegative integer $S = \sum_{x \in \text{map}} x.\text{visited}$. Since no node can be cleared twice before returning to a cleared node (at most $n$ nodes exist), the inner loop halts in at most $n$ steps and evicts one object of size $\ge 1$, strictly reducing $\text{used}$; hence the outer loop halts in at most $n$ evictions. (c) Every \texttt{ghost.add} pops the oldest entry whenever $|\text{ghost}| \ge G$, so $|\text{ghost}| \le G$ holds inductively. $\blacksquare$
 
 \subsection{Amortized Time Complexity (Potential Method)}
 A single large insertion can trigger up to $n$ evictions ($O(n)$ worst case). We prove the amortized cost over any sequence of $m$ requests is strictly $O(1)$.
 
-\textbf{Theorem 2 ($O(1)$ Amortized Complexity).} \emph{Over any sequence of $m$ requests, Size-Aware SIEVE executes in $O(m)$ total expected time, i.e., $O(1)$ amortized time per request.}
+\textbf{Theorem 2 ($O(1)$ Amortized Complexity).} \emph{Over any sequence of $m$ requests, Size-Aware SIEVE executes in $O(m)$ total expected time, or $O(1)$ amortized time per request.}
 
 \emph{Proof.} Define the potential function over cache state $D_i$:
 \begin{equation}
 \Phi(D_i) = \sum_{x \in \text{map}_i} x.\text{visited} \;+\; |\text{map}_i|.
 \end{equation}
-Clearly $\Phi(D_0) = 0$ and $\Phi(D_i) \ge 0$ for all $i$. Let $c_i$ denote the actual elementary operations on request $i$ (assuming $O(1)$ expected hash-map and \texttt{OrderedDict} operations).
+Clearly $\Phi(D_0) = 0$ and $\Phi(D_i) \ge 0$ for all $i$. Let $c_i$ denote the actual elementary operations on request $i$ (assuming $O(1)$ expected hash map and \texttt{OrderedDict} operations).
 \begin{itemize}
     \item \textbf{Case 1 (Hit):} Actual cost $c_i = O(1)$ (median update, hash lookup, counter increment). At most one node increments $\text{visited}$ by $1$, so $\Delta\Phi_i \le 1$. Amortized cost $\hat{c}_i = c_i + \Delta\Phi_i = O(1)$.
-    \item \textbf{Case 2 (Oversized or Ghost-Deferred Miss):} Actual cost $c_i = O(1)$ (median update, hash lookup, ghost check/add). Cache state is unchanged (or drops one stale node, $\Delta\Phi_i \le 0$). Thus $\hat{c}_i = O(1)$.
-    \item \textbf{Case 3 (Admitted Miss with $h$ hand-skip steps and $e$ evictions):} Actual cost is $c_i = O(1) + h + e$. Each hand-skip step zeroes a node with $o.\text{visited} \ge \mathrm{need}(o.\text{size}) \ge 1$, reducing $\sum x.\text{visited}$ by at least $1$. Each eviction removes one node from $\text{map}$, reducing $|\text{map}|$ by $1$ (and $\sum x.\text{visited}$ by $\ge 0$). Inserting the new node ($\text{visited}=0$) adds $+1$ to $|\text{map}|$. Hence:
+    \item \textbf{Case 2 (Oversized or Ghost Deferred Miss):} Actual cost $c_i = O(1)$ (median update, hash lookup, ghost check and add). Cache state is unchanged (or drops one stale node, $\Delta\Phi_i \le 0$). Thus $\hat{c}_i = O(1)$.
+    \item \textbf{Case 3 (Admitted Miss with $h$ hand skip steps and $e$ evictions):} Actual cost is $c_i = O(1) + h + e$. Each hand skip step zeroes a node with $o.\text{visited} \ge \mathrm{need}(o.\text{size}) \ge 1$, reducing $\sum x.\text{visited}$ by at least $1$. Each eviction removes one node from $\text{map}$, reducing $|\text{map}|$ by $1$ (and $\sum x.\text{visited}$ by $\ge 0$). Inserting the new node ($\text{visited}=0$) adds $+1$ to $|\text{map}|$. Hence:
     \begin{equation}
     \Delta\Phi_i \le -h - e + 1,
     \end{equation}
@@ -217,17 +221,17 @@ Clearly $\Phi(D_0) = 0$ and $\Phi(D_i) \ge 0$ for all $i$. Let $c_i$ denote the 
 \end{itemize}
 Summing over $m$ requests, $\sum_{i=1}^m c_i = \sum_{i=1}^m \hat{c}_i - \Phi(D_m) + \Phi(D_0) \le O(m)$. $\blacksquare$
 
-By contrast, an indexed binary min-heap implementation of GDS/GDSF performs $O(\log n)$ comparisons on every cache hit (priority sift-down) and eviction (pop sift-down, $\approx 2\log_2 n$ comparisons), giving $\Theta(m \log n)$ time.
+By contrast, an indexed binary min heap implementation of GDS and GDSF performs $O(\log n)$ comparisons on every cache hit (priority sift down) and eviction (pop sift down, approximately $2\log_2 n$ comparisons), giving $\Theta(m \log n)$ time.
 
 \subsection{Space and Metadata Overhead}
-In a 64-bit C implementation (16~B hash entry + 16~B doubly-linked pointers), LRU uses 32~B/object, plain SIEVE uses 33~B/object (1-bit flag padded to 1~B), and Size-Aware SIEVE uses the same \textbf{33~B/object} (2-bit counter fits in the same byte) plus 8~B for $m$ and $8G$ bytes total for the ghost list ($G=4096 \Rightarrow 32$~KB, or $0.003\%$ of a 1~GB cache). Indexed-heap GDS/GDSF uses 36~B/object (hash entry + priority + heap pointer + index + frequency).
+In a 64 bit C implementation (16~B hash entry plus 16~B doubly linked pointers), LRU uses 32~B/object, plain SIEVE uses 33~B/object (1 bit flag padded to 1~B), and Size-Aware SIEVE uses the same \textbf{33~B/object} (the 2 bit counter fits in the same byte) plus 8~B for $m$ and $8G$ bytes total for the ghost list ($G=4096 \Rightarrow 32$~KB, or $0.003\%$ of a 1~GB cache). Indexed heap GDS and GDSF use 36~B/object (hash entry, priority, heap pointer, index, and frequency).
 
 \subsection{Competitive Analysis}
-\textbf{Theorem 3 (Uniform Lower Bound~\cite{sleator1985amortized}).} \emph{No deterministic online caching algorithm can achieve a competitive ratio better than $k$ (or $k+1$ against an offline optimal algorithm permitted to bypass) for equal-size cache capacity $k$.}
+\textbf{Theorem 3 (Uniform Lower Bound~\cite{sleator1985amortized}).} \emph{No deterministic online caching algorithm can achieve a competitive ratio better than $k$ (or $k+1$ against an offline optimal algorithm permitted to bypass) for equal size cache capacity $k$.}
 
-\emph{Proof sketch.} On a cyclic sequence over $k+1$ unit-size pages $p_0, p_1, \dots, p_k, p_0, \dots$, every deterministic demand-paging policy (LRU, SIEVE, Size-Aware SIEVE, GDS) misses on every request after warm-up ($k+1$ misses per cycle). Offline Belady MIN with bypass retains $k$ pages permanently and bypasses the $(k+1)$-th, incurring only $1$ miss per cycle, yielding ratio $k+1$ as sequence length grows. $\blacksquare$
+\emph{Proof sketch.} On a cyclic sequence over $k+1$ unit size pages $p_0, p_1, \dots, p_k, p_0, \dots$, every deterministic demand paging policy (LRU, SIEVE, Size-Aware SIEVE, GDS) misses on every request after warm up ($k+1$ misses per cycle). Offline Belady MIN with bypass retains $k$ pages permanently and bypasses the $(k+1)$th, incurring only $1$ miss per cycle, yielding ratio $k+1$ as sequence length grows. $\blacksquare$
 
-\textbf{Theorem 4 (Admission-Gate Lower Bound).} \emph{On variable-size workloads, any policy using a 2-hit ghost admission gate above threshold $T$ has an adversarial miss ratio at least $2\times$ that of SIEVE and offline OPT.}
+\textbf{Theorem 4 (Admission Gate Lower Bound).} \emph{On variable size workloads, any policy using a 2 hit ghost admission gate above threshold $T$ has an adversarial miss ratio at least $2\times$ that of SIEVE and offline OPT.}
 
 \emph{Proof.} Construct a trace with a small hot set ($8 \times 4$~KB, always fitting in cache) interleaved with $R$ distinct large objects $L_1, \dots, L_R$ of size $1.2T$, each requested \emph{exactly twice} in close succession: $(L_r, s_{\text{hot}}, L_r)$. LRU, SIEVE, and OPT admit $L_r$ on its first request and hit on the second ($1$ miss per $L_r$, plus $8$ cold misses). Size-Aware SIEVE defers $L_r$ on its first request (miss 1) and admits $L_r$ on its second request (miss 2), after which $L_r$ is never requested again. The miss ratio converges to $\frac{2R + 8}{R + 8} \to 2$ as $R \to \infty$. $\blacksquare$
 
@@ -237,13 +241,13 @@ In a 64-bit C implementation (16~B hash entry + 16~B doubly-linked pointers), LR
 \subsection{Experimental Setup and Datasets}
 All policies are implemented from scratch in Python and verified by 23 unit and invariant tests (\texttt{test\_caches.py}). We evaluate across seven workloads spanning capacities from $0.5\%$ to $20\%$ of each trace's unique byte footprint:
 \begin{enumerate}
-    \item \textbf{CDN Mixed (5 seeds, 25k reqs):} 95\% Zipfian small files (5--20~KB), 4\% large one-hit downloads (0.5--2~MB), 1\% hot large files.
-    \item \textbf{Zipfian Variable-Size (5 seeds, 25k reqs):} Zipf ($\alpha=0.9$) over 2,000 objects (90\% 4--32~KB, 10\% 256~KB--2~MB).
-    \item \textbf{Sequential Scan Bursts (5 seeds, 25k reqs):} Hot Zipf small files interrupted every 4,000 requests by 400 one-time 128~KB--1~MB scan files.
-    \item \textbf{Lognormal Web Sizes (5 seeds, 25k reqs):} Continuous heavy-tailed sizes ($\text{median}=16$~KB, $\sigma=1.6$, up to 8~MB).
-    \item \textbf{Phase Shift (5 seeds, 25k reqs):} First half has 5\% one-time large downloads; second half switches to 8\% requests over 40 popular large objects.
-    \item \textbf{Twitter \texttt{cluster52} (Real, 100k reqs):} Production in-memory KV trace~\cite{yang2020twitter} (12~B--4.5~KB, 54~B median, 4.59~MB footprint).
-    \item \textbf{Wikimedia 2019 Upload CDN (Real, 100k reqs):} Production media CDN trace (\texttt{wiki\_2019u}, CMU PDL / \texttt{libCacheSim}; 42~B--27.3~MB, 9.5~KB median, 3.87~GB footprint, 91.4\% one-hit wonders).
+    \item \textbf{CDN Mixed (5 seeds, 25k reqs):} 95\% Zipfian small files (5 to 20~KB), 4\% large single use downloads (0.5 to 2~MB), 1\% hot large files.
+    \item \textbf{Zipfian Variable Size (5 seeds, 25k reqs):} Zipf ($\alpha=0.9$) over 2,000 objects (90\% from 4 to 32~KB, 10\% from 256~KB to 2~MB).
+    \item \textbf{Sequential Scan Bursts (5 seeds, 25k reqs):} Hot Zipf small files interrupted every 4,000 requests by 400 single use 128~KB to 1~MB scan files.
+    \item \textbf{Lognormal Web Sizes (5 seeds, 25k reqs):} Continuous heavy tailed sizes ($\text{median}=16$~KB, $\sigma=1.6$, up to 8~MB).
+    \item \textbf{Phase Shift (5 seeds, 25k reqs):} First half has 5\% single use large downloads; second half switches to 8\% requests over 40 popular large objects.
+    \item \textbf{Twitter \texttt{cluster52} (Real, 100k reqs):} Production in memory KV trace~\cite{yang2020twitter} (12~B to 4.5~KB, 54~B median, 4.59~MB footprint).
+    \item \textbf{Wikimedia 2019 Upload CDN (Real, 100k reqs):} Production media CDN trace (\texttt{wiki\_2019u}, CMU PDL and \texttt{libCacheSim}; 42~B to 27.3~MB, 9.5~KB median, 3.87~GB footprint, 91.4\% single use objects).
 \end{enumerate}
 
 \subsection{Miss Ratio Results (Synthetic and Real Production Traces)}
@@ -263,36 +267,36 @@ Table~\ref{tab:main} reports Object Miss Ratio (OMR), Byte Miss Ratio (BMR), and
   & SIEVE & 15.39 & 71.76 & 1.31 \\
   & \textbf{Size-Aware SIEVE} & \textbf{8.16} & \textbf{70.22} & \textbf{1.12} \\
   & GDSF ($O(\log n)$) & 8.36 & 74.67 & 4.36 \\
-  & Offline Bound & 8.10 & 69.18 & --- \\
+  & Offline Bound & 8.10 & 69.18 & N/A \\
 \midrule
 \multirow{5}{*}{Phase Shift}
   & LRU & 32.09 & 48.95 & 2.98 \\
   & SIEVE & 23.07 & 47.13 & 1.57 \\
   & \textbf{Size-Aware SIEVE} & \textbf{8.20} & 53.14 & \textbf{1.20} \\
   & GDSF ($O(\log n)$) & 7.60 & 53.33 & 4.40 \\
-  & Offline Bound & 6.98 & 41.71 & --- \\
+  & Offline Bound & 6.98 & 41.71 & N/A \\
 \midrule
 \multirow{5}{*}{Scan Bursts}
   & LRU & 23.09 & 82.47 & 2.97 \\
   & SIEVE & 13.05 & 80.09 & 1.26 \\
   & \textbf{Size-Aware SIEVE} & \textbf{11.19} & \textbf{79.65} & \textbf{1.19} \\
   & GDSF ($O(\log n)$) & 11.19 & 79.65 & 4.78 \\
-  & Offline Bound & 11.19 & 79.65 & --- \\
+  & Offline Bound & 11.19 & 79.65 & N/A \\
 \midrule
 \multirow{5}{*}{\shortstack[l]{Twitter\\ \texttt{cluster52}}}
   & LRU & 35.07 & 37.16 & 2.99 \\
   & SIEVE & 34.20 & 36.52 & 1.81 \\
   & \textbf{Adaptive SA-SIEVE} & \textbf{33.57} & 39.47 & \textbf{1.81} \\
   & GDSF ($O(\log n)$) & 30.49 & 38.47 & 9.30 \\
-  & Offline Bound & 25.57 & 27.40 & --- \\
+  & Offline Bound & 25.57 & 27.40 & N/A \\
 \midrule
 \multirow{6}{*}{\shortstack[l]{Wikimedia\\ 2019 CDN}}
-  & LRU & 91.27 & 97.40 & 2.95 \\
+  & LRU & 91.27 & 97.40 & 2.96 \\
   & SIEVE & 88.91 & 96.33 & 2.75 \\
   & \textbf{Size-Aware SIEVE} & \textbf{85.72} & 97.37 & \textbf{2.59} \\
   & \textbf{Adaptive SA-SIEVE} & \textbf{85.05} & 97.44 & \textbf{2.51} \\
   & GDSF ($O(\log n)$) & 83.93 & 97.61 & 18.82 \\
-  & Offline Bound & 81.43 & 90.91 & --- \\
+  & Offline Bound & 81.43 & 90.91 & N/A \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -319,39 +323,39 @@ Offline Bound & 82.70 & 81.94 & 81.52 & 81.43 & 81.43 \\
 
 \textbf{Key Observations:}
 \begin{itemize}
-    \item \textbf{Dominant $O(1)$ CDN Performance:} On CDN Mixed (5\% capacity), Size-Aware SIEVE achieves $8.16\%$ OMR and $70.22\%$ BMR---nearly matching the $8.10\%$ offline bound while \emph{beating GDSF on both OMR ($8.36\%$) and BMR ($74.67\%$)} at $3.9\times$ fewer operations per request. On Sequential Scan Bursts, Adaptive SA-SIEVE achieves the lowest mean competitive ratio of \emph{all} evaluated policies ($1.07\times$, ahead of GDSF's $1.12\times$).
-    \item \textbf{Real Production Validation (Wikimedia 2019 CDN):} On real KB-to-MB media traffic (Fig.~\ref{fig:wiki}), Adaptive SA-SIEVE automatically tightens its threshold to $22.5$~KB, filtering $\sim 27{,}000$ large one-hit downloads. At 1\%--10\% capacity, it cuts OMR by \textbf{3.51--3.92 pp vs.\ plain SIEVE} and \textbf{5.52--7.00 pp vs.\ LRU}, coming within $0.79$--$2.05$ pp of $O(\log n)$ GDSF while executing \textbf{6.4--8.2$\times$ fewer elementary operations per request} and achieving lower BMR than GDS/GDSF across 1\%--10\% capacities.
-    \item \textbf{Monotonic Scaling:} Replacing the fixed capacity fraction with the running-median threshold completely eliminates the non-monotonicity jump on Phase Shift (Fig.~\ref{fig:phase}) and keeps Size-Aware SIEVE active even on byte-scale Twitter \texttt{cluster52} traffic.
-    \item \textbf{OMR vs.\ BMR Trade-Off (Fig.~\ref{fig:tradeoff}):} Across continuous heavy-tailed workloads (Lognormal, Zipfian), Size-Aware SIEVE occupies the practical Pareto sweet spot: significantly lower OMR than SIEVE/LRU, substantially lower BMR than GDS/GDSF, and flat $O(1)$ runtime.
+    \item \textbf{Strong $O(1)$ CDN Performance:} On CDN Mixed (5\% capacity), Size-Aware SIEVE achieves $8.16\%$ OMR and $70.22\%$ BMR, nearly matching the $8.10\%$ offline bound while \emph{beating GDSF on both OMR ($8.36\%$) and BMR ($74.67\%$)} at $3.9\times$ fewer operations per request. On Sequential Scan Bursts, Adaptive SA-SIEVE achieves the lowest mean competitive ratio of \emph{all} evaluated policies ($1.07\times$, ahead of GDSF's $1.12\times$).
+    \item \textbf{Real Production Validation (Wikimedia 2019 CDN):} On real KB to MB media traffic (Fig.~\ref{fig:wiki}), Adaptive SA-SIEVE automatically tightens its threshold to $22.5$~KB, filtering roughly $27{,}000$ large single use downloads. At 1\% to 10\% capacity, it cuts OMR by \textbf{3.51 to 3.92 pp vs.\ plain SIEVE} and \textbf{5.52 to 7.00 pp vs.\ LRU}, coming within $0.79$ to $2.05$ pp of $O(\log n)$ GDSF while executing \textbf{6.4 to 8.2$\times$ fewer elementary operations per request} and achieving lower BMR than GDS and GDSF across 1\% to 10\% capacities.
+    \item \textbf{Monotonic Scaling:} Replacing the fixed capacity fraction with the running median threshold completely eliminates the non monotonicity jump on Phase Shift (Fig.~\ref{fig:phase}) and keeps Size-Aware SIEVE active even on byte scale Twitter \texttt{cluster52} traffic.
+    \item \textbf{OMR vs.\ BMR Balance (Fig.~\ref{fig:tradeoff}):} Across continuous heavy tailed workloads (Lognormal, Zipfian), Size-Aware SIEVE occupies the practical Pareto middle ground: significantly lower OMR than SIEVE and LRU, substantially lower BMR than GDS and GDSF, and flat $O(1)$ runtime.
 \end{itemize}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{../benchmarks/plots/mrc_wikipedia_2019_cdn_real.png}
-\caption{Miss ratio curves on the real Wikimedia 2019 Upload CDN production trace (100k requests, 3.87~GB footprint). Size-Aware SIEVE and Adaptive SA-SIEVE cut OMR by 3.5--3.9~pp over plain SIEVE while preserving BMR and $O(1)$ amortized cost.}
+\caption{Miss ratio curves on the real Wikimedia 2019 Upload CDN production trace (100k requests, 3.87~GB footprint). Size-Aware SIEVE and Adaptive SA-SIEVE cut OMR by 3.5 to 3.9~pp over plain SIEVE while preserving BMR and $O(1)$ amortized cost.}
 \label{fig:wiki}
 \end{figure}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{../benchmarks/plots/mrc_phase_shift_large_objects_turn_hot.png}
-\caption{Phase Shift workload (mean of 5 seeds, $\pm 1\sigma$ bands). The $O(1)$ running-median threshold produces smooth monotonic OMR scaling matching GDSF from 2\% to 20\% capacity.}
+\caption{Phase Shift workload (mean of 5 seeds, $\pm 1\sigma$ bands). The $O(1)$ running median threshold produces smooth monotonic OMR scaling tracking GDSF from 2\% to 20\% capacity.}
 \label{fig:phase}
 \end{figure}
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.95\textwidth]{../benchmarks/plots/tradeoff_omr_vs_bmr.png}
-\caption{Object vs.\ Byte Miss Ratio Pareto trade-off at 5\% footprint capacity across all seven workloads (bottom-left is better; star denotes the offline bound).}
+\caption{Object vs.\ Byte Miss Ratio Pareto comparison at 5\% footprint capacity across all seven workloads (lower left is better; star denotes the offline bound).}
 \label{fig:tradeoff}
 \end{figure*}
 
 \subsection{Sensitivity, Ablation, and Empirical Complexity}
-Fig.~\ref{fig:sens} sweeps multiplier $\alpha \in [1.5, 1000]$ on Lognormal Web Sizes (5\% capacity) and isolates our two mechanisms: the \textbf{ghost gate alone} ($k_{\max}=1$) improves \emph{both} OMR ($-4.23$~pp) and BMR ($-0.64$~pp) at $\alpha=4$; adding \textbf{2-bit tiered survival} ($k_{\max}=3$) doubles the OMR gain to $-7.54$~pp (up to $-8.24$~pp at $\alpha=2$) with a mild BMR trade-off ($+2.25$~pp), smoothly converging to plain SIEVE as $\alpha \to 1000$.
+Fig.~\ref{fig:sens} sweeps multiplier $\alpha \in [1.5, 1000]$ on Lognormal Web Sizes (5\% capacity) and isolates our two mechanisms: the \textbf{ghost gate alone} ($k_{\max}=1$) improves \emph{both} OMR ($-4.23$~pp) and BMR ($-0.64$~pp) at $\alpha=4$; adding \textbf{2 bit tiered survival} ($k_{\max}=3$) doubles the OMR gain to $-7.54$~pp (up to $-8.24$~pp at $\alpha=2$) with a mild BMR increase ($+2.25$~pp), smoothly converging to plain SIEVE as $\alpha \to 1000$.
 
-Fig.~\ref{fig:cx} verifies our theoretical complexity on a variable-size Zipf workload up to $64{,}000$ target objects (exercising thousands of ghost bypasses and tiered evictions): LRU, SIEVE, and Size-Aware SIEVE remain flat at $1.7$--$3.0$ ops/request, while GDS's measured heap comparisons per pop track the theoretical $2\log_2 n$ curve linearly ($18.8 \to 30.6$ comparisons), making Size-Aware SIEVE $3.5$--$4\times$ faster even in Python wall-clock time.
+Fig.~\ref{fig:cx} verifies our theoretical complexity on a variable size Zipf workload up to $64{,}000$ target objects (exercising thousands of ghost bypasses and tiered evictions): LRU, SIEVE, and Size-Aware SIEVE remain flat at $1.7$ to $3.0$ ops/request, while GDS's measured heap comparisons per pop track the theoretical $2\log_2 n$ curve linearly ($18.8$ to $30.6$ comparisons), making Size-Aware SIEVE $3.5$ to $4\times$ faster even in Python wall clock time.
 
-Fig.~\ref{fig:comp} confirms both competitive lower bounds empirically: cyclic $k+1$ ratio tracks $k+1$ across all deterministic policies, and the twice-requested large-object adversary converges to $1.98\times$ the offline bound for Size-Aware SIEVE.
+Fig.~\ref{fig:comp} confirms both competitive lower bounds empirically: cyclic $k+1$ ratio tracks $k+1$ across all deterministic policies, and the twice requested large object adversary converges to $1.98\times$ the offline bound for Size-Aware SIEVE.
 
 \begin{figure*}[t]
 \centering
@@ -363,40 +367,40 @@ Fig.~\ref{fig:comp} confirms both competitive lower bounds empirically: cyclic $
 \begin{figure*}[t]
 \centering
 \includegraphics[width=0.95\textwidth]{../benchmarks/plots/complexity_ops_per_request.png}
-\caption{Empirical time-complexity verification on a variable-size Zipf workload ($n$ up to 64k). SIEVE and Size-Aware SIEVE stay flat ($O(1)$ amortized) while indexed-heap GreedyDual-Size tracks $2\log_2 n$.}
+\caption{Empirical time complexity verification on a variable size Zipf workload ($n$ up to 64k). SIEVE and Size-Aware SIEVE stay flat ($O(1)$ amortized) while indexed heap GreedyDual-Size tracks $2\log_2 n$.}
 \label{fig:cx}
 \end{figure*}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{../benchmarks/plots/competitive_analysis.png}
-\caption{Empirical confirmation of Theorem~3 (cyclic $k+1$ uniform lower bound) and Theorem~4 ($2\times$ twice-requested large-object adversary on the admission gate).}
+\caption{Empirical confirmation of Theorem~3 (cyclic $k+1$ uniform lower bound) and Theorem~4 ($2\times$ twice requested large object adversary on the admission gate).}
 \label{fig:comp}
 \end{figure}
 
 \subsection{Interactive Visual Demo and Limitations}
-To demonstrate live cache behavior across scenarios without deployment friction, we provide both a full interactive Streamlit web simulator (\texttt{app/simulator\_app.py}, supporting custom CSV uploads and live parameter sliders) and a zero-install offline browser demo (\texttt{demo.html}) featuring a 16-step animated cache visualizer with synchronized pseudocode highlighting.
+To demonstrate live cache behavior across scenarios without deployment friction, we provide both a full interactive Streamlit web simulator (\texttt{app/simulator\_app.py}, supporting custom CSV uploads and live parameter sliders) and a standalone offline browser demo (\texttt{demo.html}) featuring a 16 step animated cache visualizer with synchronized pseudocode highlighting.
 
-\textbf{Honest Limitations.} On general skewed workloads (Zipfian, Lognormal, Twitter), $O(\log n)$ GDSF still achieves lower OMR than $O(1)$ Size-Aware SIEVE because exact heap ordering exploits fine-grained size ratios continuously, whereas our 2-bit counter discretizes sizes into three tiers. Moreover, workloads composed solely of twice-requested large objects trigger our Theorem~4 $2\times$ admission penalty. Evaluating a C++ implementation inside \texttt{libCacheSim} against AdaptSize, LHD, and S3-FIFO across multi-million-request traces remains promising future work.
+\textbf{Honest Limitations.} On general skewed workloads (Zipfian, Lognormal, Twitter), $O(\log n)$ GDSF still achieves lower OMR than $O(1)$ Size-Aware SIEVE because exact heap ordering exploits fine grained size ratios continuously, whereas our 2 bit counter discretizes sizes into three tiers. Moreover, workloads composed solely of twice requested large objects trigger our Theorem~4 $2\times$ admission penalty. Evaluating a C++ implementation inside \texttt{libCacheSim} against AdaptSize, LHD, and S3-FIFO across multi million request traces remains promising future work.
 
 \section{Conclusion}
-We designed, proved, and benchmarked Size-Aware SIEVE and Adaptive SA-SIEVE, extending SIEVE to variable-size web and CDN workloads while rigorously preserving $O(1)$ amortized runtime and minimal metadata overhead (33~B/object + bounded ghost keys). By replacing fixed capacity cutoffs with a single-float $O(1)$ running median and adding 2-bit logarithmic tiered survival and an anti-latch adaptive controller, our policy eliminates SIEVE's blind spot to large one-hit wonders, matches or beats $O(\log n)$ GDSF on CDN Mixed and Scan Bursts, and cuts object misses by up to $3.92$ percentage points over SIEVE on real Wikimedia 2019 CDN traffic at $6$--$8\times$ fewer operations per request than heap-based policies.
+We designed, proved, and benchmarked Size-Aware SIEVE and Adaptive SA-SIEVE, extending SIEVE to variable size web and CDN workloads while rigorously preserving $O(1)$ amortized runtime and minimal metadata overhead (33~B/object plus bounded ghost keys). By replacing fixed capacity cutoffs with a single float $O(1)$ running median and adding 2 bit logarithmic tiered survival and an adaptive controller with latch recovery, our policy eliminates SIEVE's blind spot to large single use files, matches or beats $O(\log n)$ GDSF on CDN Mixed and Scan Bursts, and cuts object misses by up to $3.92$ percentage points over SIEVE on real Wikimedia 2019 CDN traffic at $6$ to $8\times$ fewer operations per request than heap based policies.
 
-\begin{thebibliography}{12}
+\begin{thebibliography}{13}
 \bibitem{belady1966min}
-L.~A. Belady, ``A study of replacement algorithms for a virtual-storage computer,'' \emph{IBM Systems Journal}, vol.~5, no.~2, pp.~78--101, 1966.
+L.~A. Belady, ``A study of replacement algorithms for a virtual storage computer,'' \emph{IBM Systems Journal}, vol.~5, no.~2, pp.~78--101, 1966.
 
 \bibitem{sleator1985amortized}
 D.~D. Sleator and R.~E. Tarjan, ``Amortized efficiency of list update and paging rules,'' \emph{Communications of the ACM}, vol.~28, no.~2, pp.~202--208, 1985.
 
 \bibitem{cao1997gds}
-P.~Cao and S.~Irani, ``Cost-aware WWW proxy caching algorithms,'' in \emph{Proc. USENIX Symp. Internet Technologies and Systems (USITS)}, 1997, pp.~193--206.
+P.~Cao and S.~Irani, ``Cost aware WWW proxy caching algorithms,'' in \emph{Proc. USENIX Symp. Internet Technologies and Systems (USITS)}, 1997, pp.~193--206.
 
 \bibitem{jin2000gdsf}
-S.~Jin and A.~Bestavros, ``Popularity-aware GreedyDual-Size web proxy caching algorithms,'' in \emph{Proc. 20th IEEE Int. Conf. Distributed Computing Systems (ICDCS)}, 2000, pp.~254--261.
+S.~Jin and A.~Bestavros, ``Popularity aware GreedyDual-Size web proxy caching algorithms,'' in \emph{Proc. 20th IEEE Int. Conf. Distributed Computing Systems (ICDCS)}, 2000, pp.~254--261.
 
 \bibitem{chrobak2012gen}
-M.~Chrobak, G.~J. Woeginger, K.~Makino, and H.~Xu, ``Caching is hard---even in the fault model,'' \emph{Algorithmica}, vol.~63, no.~4, pp.~781--794, 2012.
+M.~Chrobak, G.~J. Woeginger, K.~Makino, and H.~Xu, ``Caching is hard even in the fault model,'' \emph{Algorithmica}, vol.~63, no.~4, pp.~781--794, 2012.
 
 \bibitem{ma2013frugal}
 Q.~Ma, S.~Muthukrishnan, and M.~Sandler, ``Frugal streaming for estimating quantiles,'' in \emph{Space-Efficient Data Structures, Streams, and Algorithms}, LNCS 8066, Springer, 2013, pp.~77--96.
@@ -411,13 +415,13 @@ N.~Beckmann, H.~Chen, and A.~Cidon, ``LHD: Improving cache hit rate by maximizin
 Z.~Song, D.~S. Berger, K.~Li, and W.~Lloyd, ``Learning relaxed Belady for content distribution network caching,'' in \emph{Proc. 17th USENIX Symp. Networked Systems Design and Implementation (NSDI)}, 2020, pp.~529--544.
 
 \bibitem{yang2020twitter}
-J.~Yang, Y.~Yue, and K.~V. Rashmi, ``A large scale analysis of hundreds of in-memory cache clusters at Twitter,'' in \emph{Proc. 14th USENIX Symp. Operating Systems Design and Implementation (OSDI)}, 2020, pp.~191--208.
+J.~Yang, Y.~Yue, and K.~V. Rashmi, ``A large scale analysis of hundreds of in memory cache clusters at Twitter,'' in \emph{Proc. 14th USENIX Symp. Operating Systems Design and Implementation (OSDI)}, 2020, pp.~191--208.
 
 \bibitem{yang2023s3fifo}
 J.~Yang, Y.~Zhang, Z.~Qiu, Y.~Yue, and K.~V. Rashmi, ``FIFO queues are all you need for cache eviction,'' in \emph{Proc. 29th ACM Symp. Operating Systems Principles (SOSP)}, 2023, pp.~130--149.
 
 \bibitem{zhang2024sieve}
-Y.~Zhang, J.~Yang, Y.~Yue, Y.~Vigfusson, and K.~V. Rashmi, ``SIEVE is simpler than LRU: An efficient turn-key eviction algorithm for web caches,'' in \emph{Proc. 21st USENIX Symp. Networked Systems Design and Implementation (NSDI)}, 2024, pp.~1229--1246.
+Y.~Zhang, J.~Yang, Y.~Yue, Y.~Vigfusson, and K.~V. Rashmi, ``SIEVE is simpler than LRU: An efficient turn key eviction algorithm for web caches,'' in \emph{Proc. 21st USENIX Symp. Networked Systems Design and Implementation (NSDI)}, 2024, pp.~1229--1246.
 
 \bibitem{tanvir2026size}
 R.~H. Tanvir and G.~Kesidis, ``Caching policies based on object sizes,'' \emph{arXiv preprint arXiv:2610.21035}, Oct. 2026.
