@@ -17,12 +17,12 @@ from statistics import mean, pstdev
 
 from src.belady_min import BeladyMinCache, BeladySizeCache
 from src.policies import make_online_policies, OFFLINE_LABEL
-from src.workloads import WORKLOADS, footprint_bytes, load_twitter_trace
+from src.workloads import WORKLOADS, footprint_bytes, load_twitter_trace, load_wiki_cdn_trace
 
 SEEDS = [42, 7, 123, 2024, 99]
 NUM_REQUESTS = 25_000
 FRACTIONS = [0.005, 0.01, 0.02, 0.05, 0.10, 0.20]
-TWITTER_FRACTIONS = [0.005, 0.01, 0.02, 0.05, 0.10]
+REAL_FRACTIONS = [0.005, 0.01, 0.02, 0.05, 0.10]
 OUT_DIR = Path("benchmarks")
 
 
@@ -104,7 +104,10 @@ def run_all_experiments() -> None:
             evaluate(wl_name, seed, gen(num_requests=NUM_REQUESTS, seed=seed), FRACTIONS, rows)
 
     print("\n=== Twitter cluster52 (real production trace, 100k requests) ===")
-    evaluate("Twitter cluster52 (real)", "real", load_twitter_trace(), TWITTER_FRACTIONS, rows)
+    evaluate("Twitter cluster52 (real)", "real", load_twitter_trace(), REAL_FRACTIONS, rows)
+
+    print("\n=== Wikipedia 2019 CDN (real production trace, 100k requests) ===")
+    evaluate("Wikipedia 2019 CDN (real)", "real", load_wiki_cdn_trace(), REAL_FRACTIONS, rows)
 
     write_csv(OUT_DIR / "results.csv", rows)
     write_csv(OUT_DIR / "results_summary.csv", summarize(rows))

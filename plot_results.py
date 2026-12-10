@@ -126,9 +126,9 @@ def plot_miss_ratio_curves(summary: pd.DataFrame) -> None:
 # ---------------------------------------------------------------------------
 def plot_tradeoff(summary: pd.DataFrame, frac: float = 0.05) -> None:
     wls = list(summary.workload.unique())
-    cols = 3
+    cols = 4 if len(wls) > 6 else 3
     rows = int(np.ceil(len(wls) / cols))
-    fig, axes = plt.subplots(rows, cols, figsize=(14, 4.3 * rows))
+    fig, axes = plt.subplots(rows, cols, figsize=(4.5 * cols, 4.3 * rows))
     axes = np.atleast_1d(axes).ravel()
     for ax, wl in zip(axes, wls):
         g = summary[(summary.workload == wl)]
@@ -166,15 +166,15 @@ def plot_tradeoff(summary: pd.DataFrame, frac: float = 0.05) -> None:
         placed = []
         for x, y, names in sorted(clusters, key=lambda c: -c[1]):
             text = names[0] if len(names) == 1 else " = ".join(short.get(n, n) for n in names)
-            dy = 3
-            for px, py, pdy in placed:  # simple collision avoidance between labels
-                if abs(px - x) < 0.35 * xr and abs(py - y) < 0.12 * yr:
-                    dy = min(dy, pdy - 17)
+            dy = 5
+            for px, py, pdy in placed:  # collision avoidance between labels
+                if abs(px - x) < 0.45 * xr and abs(py - y) < 0.16 * yr:
+                    dy = min(dy, pdy - 16)
             placed.append((x, y, dy))
-            ax.annotate(text, (x, y), xytext=(7, dy), textcoords="offset points", fontsize=8,
+            ax.annotate(text, (x, y), xytext=(7, dy), textcoords="offset points", fontsize=7.8,
                         color=TEXT, va="bottom",
                         arrowprops=dict(arrowstyle="-", color="#bdbdbd", lw=0.6) if dy < 0 else None)
-        ax.margins(x=0.25, y=0.15)
+        ax.margins(x=0.32, y=0.18)
         ax.set_title(f"{wl}\n(cache = {avail[0]:.1%} of footprint)", fontsize=10)
         ax.set_xlabel("Byte miss ratio")
         ax.set_ylabel("Object miss ratio")
@@ -303,9 +303,10 @@ def plot_competitive(lb: pd.DataFrame, adv: pd.DataFrame, emp: pd.DataFrame) -> 
     ax.plot(ks, ks, color=TEXT_2, lw=1, ls=":", label="y = k  (bound vs demand-paging OPT)")
     ax.plot(ks, [k + 1 for k in ks], color=TEXT_2, lw=1, ls="--",
             label="y = k + 1  (bound when OPT may bypass, as ours does)")
-    for algo in ["LRU", "SIEVE", "GreedyDual-Size"]:
+    for algo in ["LRU", "SIEVE", "Size-Aware SIEVE", "GreedyDual-Size"]:
         s = lb[lb.algorithm == algo].sort_values("k")
-        ax.plot(s.k, s.ratio, label=algo, **_style(algo))
+        if not s.empty:
+            ax.plot(s.k, s.ratio, label=algo, **_style(algo))
     ax.set_xscale("log", base=2)
     ax.set_yscale("log", base=2)
     for a in (ax.xaxis, ax.yaxis):

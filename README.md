@@ -32,7 +32,8 @@ src/
   policies.py           single registry of policies, colours and markers for every script
   workloads.py          5 synthetic generators, adversarial trace, real-trace loaders
 data/
-  twitter_cluster52_100k.csv   first 100k requests of a Twitter production trace
+  twitter_cluster52_100k.csv   first 100k requests of Twitter KV production trace (12 B–4.5 KB)
+  wiki_cdn_100k.csv            first 100k requests of Wikimedia 2019 Upload CDN trace (42 B–27.3 MB)
 app/simulator_app.py    Streamlit interactive visual simulator
 export_demo.py          generates standalone offline demo.html
 demo.html               zero-install interactive browser demo
@@ -59,6 +60,7 @@ python export_demo.py                   # standalone offline demo -> demo.html
 
 All scripts run from the repository root and write to `benchmarks/`.
 
-## Data Source
+## Data Sources
 
-`data/twitter_cluster52_100k.csv` is taken from the sample traces in libCacheSim (https://github.com/1a1a11a/libCacheSim, Apache-2.0). Original trace: Yang, Yue and Rashmi, *"A Large Scale Analysis of Hundreds of In-Memory Cache Clusters at Twitter"*, OSDI 2020.
+- `data/twitter_cluster52_100k.csv` is taken from the sample traces in libCacheSim (https://github.com/1a1a11a/libCacheSim, Apache-2.0). Original trace: Yang, Yue and Rashmi, *"A Large Scale Analysis of Hundreds of In-Memory Cache Clusters at Twitter"*, OSDI 2020.
+- `data/wiki_cdn_100k.csv` is extracted from the first 100,000 requests of `wiki_2019u.oracleGeneral.zst` (Wikimedia 2019 Upload CDN production trace, hosted at Carnegie Mellon University PDL / libCacheSim cache datasets).

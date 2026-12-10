@@ -61,6 +61,8 @@ WORKLOAD_NOTES = {
         "First half: large files are one-time downloads. Second half: a small set of large files suddenly becomes popular.",
     "Twitter cluster52 (real)":
         "100,000 real production cache requests from Twitter (tiny 12 B–4.5 KB key-value objects).",
+    "Wikipedia 2019 CDN (real)":
+        "100,000 real production requests from Wikimedia's 2019 Upload CDN (9.5 KB median up to 27.3 MB media files, 91% one-hit wonders).",
 }
 
 

@@ -11,6 +11,7 @@ from src.workloads import (
     generate_adversarial_twice,
     generate_cdn_mixed_workload,
     generate_lognormal_web_workload,
+    load_wiki_cdn_trace,
 )
 
 
@@ -253,6 +254,13 @@ class TestOffline(unittest.TestCase):
             b = offline_bound(trace, cap)
             for p in all_online(cap):
                 self.assertLessEqual(b["object_miss_ratio"], p.run_trace(trace).object_miss_ratio + 1e-12)
+
+    def test_wiki_cdn_trace_loader(self):
+        trace = load_wiki_cdn_trace(max_requests=500)
+        self.assertEqual(len(trace), 500)
+        sizes = [s for _, s in trace]
+        self.assertGreater(max(sizes), 100_000)  # real CDN trace has >100 KB objects
+        self.assertGreater(min(sizes), 0)
 
     def test_belady_versioning_on_size_change(self):
         # Regression test: (a, 10) overwritten by (a, 20) must NOT remain cached for a later (a, 10).

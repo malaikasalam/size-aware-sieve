@@ -8,6 +8,7 @@ Trace = List[Tuple[str, int]]
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 TWITTER_TRACE = DATA_DIR / "twitter_cluster52_100k.csv"
+WIKI_CDN_TRACE = DATA_DIR / "wiki_cdn_100k.csv"
 
 
 def _zipf_cdf(n: int, alpha: float) -> List[float]:
@@ -277,6 +278,16 @@ def load_twitter_trace(max_requests: int = 100_000) -> Trace:
     variable-size key-value objects (tens of bytes to a few KB).
     """
     return load_csv_trace(str(TWITTER_TRACE), max_requests=max_requests)
+
+
+def load_wiki_cdn_trace(max_requests: int = 100_000) -> Trace:
+    """
+    First 100k requests of the Wikimedia 2019 Upload CDN production trace
+    (`wiki_2019u.oracleGeneral.zst`, CMU PDL / libCacheSim cache datasets).
+    Real heavy-tailed CDN media workload: 9.5 KB median up to 27.3 MB files,
+    ~3.87 GB working-set footprint, >90% one-hit wonders.
+    """
+    return load_csv_trace(str(WIKI_CDN_TRACE), max_requests=max_requests)
 
 
 WORKLOADS = {

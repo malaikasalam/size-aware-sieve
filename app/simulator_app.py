@@ -23,7 +23,10 @@ from src.policies import (
     ONLINE_ORDER, STYLES, OFFLINE_LABEL, COMPLEXITY,
     make_online_policies, plotly_dash, plotly_marker,
 )
-from src.workloads import WORKLOADS, footprint_bytes, one_hit_wonder_ratio, load_twitter_trace
+from src.workloads import (
+    WORKLOADS, footprint_bytes, one_hit_wonder_ratio,
+    load_twitter_trace, load_wiki_cdn_trace,
+)
 
 st.set_page_config(
     page_title="Size-Aware SIEVE Visual Analytics",
@@ -56,7 +59,10 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-REAL_TRACE = "Twitter cluster52 (real production trace)"
+REAL_TRACES = {
+    "Wikipedia 2019 CDN (real production trace)": load_wiki_cdn_trace,
+    "Twitter cluster52 (real production trace)": load_twitter_trace,
+}
 
 _PLOTLY_HAS_WIDTH = "width" in inspect.signature(st.plotly_chart).parameters
 
@@ -93,8 +99,8 @@ def _base_layout(fig: go.Figure, title: str, height: int) -> None:
 # ---------------------------------------------------------------------------
 @st.cache_data(show_spinner=False)
 def get_trace(source: str, num_requests: int, seed: int) -> List[Tuple[str, int]]:
-    if source == REAL_TRACE:
-        return load_twitter_trace(max_requests=num_requests)
+    if source in REAL_TRACES:
+        return REAL_TRACES[source](max_requests=num_requests)
     return WORKLOADS[source](num_requests=num_requests, seed=seed)
 
 
@@ -422,7 +428,7 @@ with c2:
     if source_mode == "Synthetic":
         source = st.selectbox("Workload", list(WORKLOADS.keys()))
     elif source_mode == "Real trace":
-        source = st.selectbox("Trace", [REAL_TRACE])
+        source = st.selectbox("Trace", list(REAL_TRACES.keys()))
     else:
         uploaded_file = st.file_uploader("CSV (key, size_bytes)", type=["csv"])
 with c3:

@@ -45,7 +45,7 @@ def part_a():
     for k in [4, 8, 16, 32, 64, 128]:
         trace = [(f"p{i % (k + 1)}", 1) for i in range(1000 * (k + 1))]
         opt = BeladyMinCache(k).run_trace(trace).object_misses
-        for p in [LRUCache(k), SieveCache(k), GreedyDualSizeCache(k)]:
+        for p in [LRUCache(k), SieveCache(k), SizeAwareSieveCache(k), GreedyDualSizeCache(k)]:
             m = p.run_trace(trace).object_misses
             rows.append({"k": k, "algorithm": p.name, "misses": m, "opt_misses": opt,
                          "ratio": round(m / opt, 3)})
