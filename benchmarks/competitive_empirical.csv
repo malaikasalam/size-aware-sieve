@@ -8,7 +8,7 @@ CDN Mixed (Small Hot + Large One-Hits),GDSF,1.214,1.962
 Zipfian Variable-Size,LRU,2.878,3.955
 Zipfian Variable-Size,SIEVE,2.449,3.421
 Zipfian Variable-Size,Size-Aware SIEVE,1.844,2.248
-Zipfian Variable-Size,Adaptive SA-SIEVE,1.897,2.364
+Zipfian Variable-Size,Adaptive SA-SIEVE,1.902,2.431
 Zipfian Variable-Size,GreedyDual-Size,1.564,1.792
 Zipfian Variable-Size,GDSF,1.443,1.643
 Sequential Scan Bursts,LRU,1.992,2.079
@@ -35,3 +35,9 @@ Twitter cluster52 (real),Size-Aware SIEVE,1.344,1.382
 Twitter cluster52 (real),Adaptive SA-SIEVE,1.355,1.415
 Twitter cluster52 (real),GreedyDual-Size,1.278,1.343
 Twitter cluster52 (real),GDSF,1.229,1.28
+Wikipedia 2019 CDN (real),LRU,1.143,1.177
+Wikipedia 2019 CDN (real),SIEVE,1.108,1.132
+Wikipedia 2019 CDN (real),Size-Aware SIEVE,1.071,1.1
+Wikipedia 2019 CDN (real),Adaptive SA-SIEVE,1.063,1.09
+Wikipedia 2019 CDN (real),GreedyDual-Size,1.047,1.072
+Wikipedia 2019 CDN (real),GDSF,1.044,1.065
